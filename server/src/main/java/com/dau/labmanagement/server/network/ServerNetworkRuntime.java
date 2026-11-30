@@ -1,6 +1,8 @@
 package com.dau.labmanagement.server.network;
 
 import com.dau.labmanagement.server.model.service.dashboard.MachineSessionRegistry;
+import com.dau.labmanagement.server.model.service.filedistribution.FileDistributionService;
+import com.dau.labmanagement.server.network.tcp.ClientConnectionRegistry;
 import com.dau.labmanagement.server.network.tcp.ClientSessionHandler;
 import com.dau.labmanagement.server.network.tcp.TcpServer;
 import com.dau.labmanagement.server.network.udp.BeaconBroadcaster;
@@ -21,6 +23,9 @@ public final class ServerNetworkRuntime implements AutoCloseable {
     private final String serverId = UUID.randomUUID().toString();
     private final Jdbi jdbi;
     private final MachineSessionRegistry machineRegistry = new MachineSessionRegistry();
+    private final ClientConnectionRegistry clientConnections = new ClientConnectionRegistry();
+    private final FileDistributionService fileDistributionService =
+            new FileDistributionService(machineRegistry, clientConnections);
 
     private TcpServer tcpServer;
     private HeartbeatReceiver heartbeatReceiver;
@@ -34,6 +39,10 @@ public final class ServerNetworkRuntime implements AutoCloseable {
         return machineRegistry;
     }
 
+    public FileDistributionService getFileDistributionService() {
+        return fileDistributionService;
+    }
+
     public void start() throws IOException {
         tcpServer = new TcpServer(
                 PortConstants.TCP_SERVER,
@@ -44,7 +53,8 @@ public final class ServerNetworkRuntime implements AutoCloseable {
                                 hello.clientId(),
                                 hello.hostname(),
                                 ipAddress,
-                                null)));
+                                null),
+                        clientConnections));
         try {
             heartbeatReceiver = new HeartbeatReceiver(
                     jdbi,
@@ -88,6 +98,7 @@ public final class ServerNetworkRuntime implements AutoCloseable {
                 closeFailure = exception;
             }
         }
+        fileDistributionService.close();
         if (closeFailure != null) {
             throw closeFailure;
         }

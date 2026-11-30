@@ -3,6 +3,9 @@ package com.dau.labmanagement.server.controller;
 import com.dau.labmanagement.server.model.entity.UserRole;
 import com.dau.labmanagement.server.model.service.LoginSession;
 import com.dau.labmanagement.server.model.service.dashboard.MachineSessionRegistry;
+import com.dau.labmanagement.server.model.service.filedistribution.FileDistributionService;
+import com.dau.labmanagement.server.network.tcp.ClientConnectionRegistry;
+import com.dau.labmanagement.server.testsupport.FxTestSupport;
 import javafx.application.Platform;
 import javafx.fxml.FXMLLoader;
 import javafx.scene.Parent;
@@ -123,6 +126,26 @@ class DashboardControllerTest {
                 .anyMatch(label -> label.getText().contains("network runtime")));
     }
 
+    @Test
+    void teacherCanOpenFileDistributionFromTheExistingDashboard() throws Exception {
+        MachineSessionRegistry machines = new MachineSessionRegistry();
+        try (FileDistributionService service =
+                     new FileDistributionService(machines, new ClientConnectionRegistry())) {
+            Shell shell = loadShell(
+                    session(UserRole.TEACHER, "Giảng viên Một"), machines, service);
+            Button fileDistribution = shell.navigation().getChildren().stream()
+                    .map(Button.class::cast)
+                    .filter(button -> button.getText().equals("Gửi tài liệu"))
+                    .findFirst()
+                    .orElseThrow();
+
+            FxTestSupport.run(fileDistribution::fire);
+
+            assertTrue(shell.contentOutlet().getChildren().get(0) instanceof FileDistributionView);
+            assertEquals("Gửi tài liệu", shell.pageTitle().getText());
+        }
+    }
+
     private static LoginSession session(UserRole role, String fullName) {
         return new LoginSession(UUID.randomUUID(), 1L, "user01", fullName, role, OffsetDateTime.now());
     }
@@ -134,6 +157,13 @@ class DashboardControllerTest {
     private static Shell loadShell(
             LoginSession session,
             MachineSessionRegistry machineRegistry) throws Exception {
+        return loadShell(session, machineRegistry, null);
+    }
+
+    private static Shell loadShell(
+            LoginSession session,
+            MachineSessionRegistry machineRegistry,
+            FileDistributionService fileDistributionService) throws Exception {
         AtomicReference<Shell> reference = new AtomicReference<>();
         CountDownLatch loaded = new CountDownLatch(1);
         Platform.runLater(() -> {
@@ -143,6 +173,7 @@ class DashboardControllerTest {
                 Parent root = loader.load();
                 DashboardController controller = loader.getController();
                 controller.setMachineRegistry(machineRegistry);
+                controller.setFileDistributionService(fileDistributionService);
                 controller.setSession(session);
                 reference.set(new Shell(
                         controller,

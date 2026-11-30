@@ -126,3 +126,30 @@ Chi tiet test SC_001:
 | `ServerNavigatorTest` | 2 | Luong that: dang nhap thanh cong thay form bang dashboard dung role; dang nhap that bai giu form va hien loi |
 
 Phan chua kiem thu duoc trong SC_001: thao tac nguoi dung that tren Windows (MT). Tich hop Client SC_002 duoc ghi rieng tai `BR09-SC002-IT-01`.
+
+## 12. SC_010 feature-branch verification
+
+Ngay 2026-11-30, nhanh `feature/sc-010-file-distribution`:
+
+| Lenh | Ket qua | Test |
+|---|---|---|
+| `.\gradlew.bat clean build` | BUILD SUCCESSFUL | 122 test, 0 failed, 0 errors, 0 skipped tren 29 suites; test cua `shared` va `shared-test` duoc Gradle khoi phuc tu cache, `client:test` va `server:test` da chay |
+
+Test loopback lien quan truc tiep SC_010:
+
+| Test class | So case | Bang chung |
+|---|---:|---|
+| `FileReceiverTest` | 7 | File >1 MiB va 200 MiB; hash/noi dung; MSSV/DeBai; duplicate khong ghi de; path traversal; body truc; duplicate va loi tao thu muc van doc tiep frame dung tren cung socket |
+| `ClientNetworkRuntimeFileTransferTest` | 1 | Login tren TCP roi nhan file va gui RESULT qua cung reader; xac nhan thu muc MSSV |
+| `ClientConnectionRegistryTest` | 2 | Timeout RESULT huu han; don pending state; bo qua RESULT muon; socket cu khong the xac nhan transfer cua ket noi moi |
+| `FileDistributionServiceTest` | 3 | Gui loopback toi cac may duoc chon; bo qua may chua xac thuc/khong chon; noi dung va tien do; mat ket noi; byte, Mbps, phan tram va ETA |
+| `DashboardControllerTest` | 8 | Bao gom dieu huong tu Dashboard hien tai vao man hinh Gui tai lieu |
+
+Doi chieu BR va giao dien:
+
+- `BR-04`: cac test loopback xac nhan dung danh sach may, noi dung file, va luu vao DeBai theo MSSV; nghiem thu mang LAN va duyet contract chua thuc hien.
+- `BR-08`: test tinh TCP Mbps, phan tram va ETA theo tung may; cac chi so UDP/FPS nam ngoai SC_010 va chua duoc kiem thu boi dot nay.
+- `BR-09`: cac test dang nhap Server/Client hien co van chay; Client chua dang nhap khong duoc nhan file. Khong thay doi phan quyen tai khoan.
+- `SC_010`/wireframe: co chon file, hien may da dang nhap va may khong du dieu kien o trang thai vo hieu hoa, tien do tong va theo tung may.
+
+Contract raw-body va chinh sach tu choi file trung ten van la de xuat cho truong nhom duyet. Khong sua `protocol-spec.md`; cac case BR-04/BR-08 mang tinh nghiem thu chinh thuc van cho duyet contract va kiem thu tren phong may.

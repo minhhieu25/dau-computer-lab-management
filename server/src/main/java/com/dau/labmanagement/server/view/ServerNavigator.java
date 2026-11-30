@@ -6,6 +6,7 @@ import com.dau.labmanagement.server.controller.LoginController;
 import com.dau.labmanagement.server.model.service.LoginService;
 import com.dau.labmanagement.server.model.service.LoginSession;
 import com.dau.labmanagement.server.model.service.dashboard.MachineSessionRegistry;
+import com.dau.labmanagement.server.model.service.filedistribution.FileDistributionService;
 import javafx.fxml.FXMLLoader;
 import javafx.scene.Parent;
 import javafx.scene.Scene;
@@ -79,9 +80,26 @@ public final class ServerNavigator {
             LoginSession session,
             Runnable onLogout,
             MachineSessionRegistry machineRegistry) {
+        showDashboard(session, onLogout, machineRegistry, null);
+    }
+
+    /**
+     * Shows the dashboard and wires the SC-010 transfer service for teachers.
+     *
+     * @param session the authenticated Server session
+     * @param onLogout callback invoked when the user logs out
+     * @param machineRegistry live network state, or null when unavailable
+     * @param fileDistributionService SC-010 service, or null when unavailable
+     */
+    public void showDashboard(
+            LoginSession session,
+            Runnable onLogout,
+            MachineSessionRegistry machineRegistry,
+            FileDistributionService fileDistributionService) {
         View<DashboardController> view = load(DASHBOARD_VIEW);
         view.controller().setOnLogout(Objects.requireNonNull(onLogout, "onLogout"));
         view.controller().setMachineRegistry(machineRegistry);
+        view.controller().setFileDistributionService(fileDistributionService);
         view.controller().setSession(session);
         stage.setTitle("DAU Lab Management - Server · " + session.roleLabel());
         scene.setRoot(view.root());

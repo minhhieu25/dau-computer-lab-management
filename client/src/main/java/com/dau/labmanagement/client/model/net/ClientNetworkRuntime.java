@@ -1,10 +1,13 @@
 package com.dau.labmanagement.client.model.net;
 
+import com.dau.labmanagement.client.agent.FileReceiver;
 import com.dau.labmanagement.shared.protocol.MessageType;
 import com.dau.labmanagement.shared.protocol.PortConstants;
 import com.dau.labmanagement.shared.protocol.ProtocolFrame;
 import com.dau.labmanagement.shared.protocol.ProtocolVersion;
 import com.dau.labmanagement.shared.protocol.codec.TcpFrameCodec;
+import com.dau.labmanagement.shared.protocol.message.FileBeginMessage;
+import com.dau.labmanagement.shared.protocol.message.FileTransferResultMessage;
 import com.dau.labmanagement.shared.protocol.message.HelloAckMessage;
 import com.dau.labmanagement.shared.protocol.message.HelloMessage;
 import com.dau.labmanagement.shared.protocol.message.LoginAckMessage;
@@ -24,6 +27,9 @@ import java.util.Arrays;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
 import java.util.function.Consumer;
 
 public final class ClientNetworkRuntime implements AutoCloseable {
@@ -61,10 +67,14 @@ public final class ClientNetworkRuntime implements AutoCloseable {
     private final Consumer<String> statusConsumer;
     private final AtomicBoolean connecting = new AtomicBoolean();
     private final AtomicBoolean running = new AtomicBoolean();
+    private final AtomicReference<CompletableFuture<LoginAckMessage>> pendingLoginAck =
+            new AtomicReference<>();
+    private final FileReceiver fileReceiver = new FileReceiver();
     private final Object lifecycleLock = new Object();
     private volatile BeaconListener beaconListener;
     private volatile TcpClient tcpClient;
     private volatile HeartbeatMonitor heartbeatMonitor;
+    private volatile String authenticatedStudentId;
 
     public ClientNetworkRuntime(Consumer<String> statusConsumer) {
         this(statusConsumer, resolveHostname());
@@ -142,16 +152,21 @@ public final class ClientNetworkRuntime implements AutoCloseable {
 
             socket.setSoTimeout(0);
             candidateHeartbeat = new HeartbeatMonitor(address, clientId, this::onConnectionLost);
+            TcpClient connectedClient;
             synchronized (lifecycleLock) {
                 if (!running.get()) {
                     return;
                 }
                 candidateHeartbeat.start();
                 tcpClient = candidate;
+                authenticatedStudentId = null;
                 heartbeatMonitor = candidateHeartbeat;
+                connectedClient = candidate;
                 candidate = null;
                 candidateHeartbeat = null;
             }
+            Thread.ofVirtual().name("client-server-reader")
+                    .start(() -> readServerMessages(connectedClient));
             if (running.get()) {
                 statusConsumer.accept("Connected to server " + acknowledgment.serverId());
             }
@@ -170,13 +185,29 @@ public final class ClientNetworkRuntime implements AutoCloseable {
     }
 
     private void onConnectionLost() {
+        onConnectionLost(tcpClient);
+    }
+
+    private void onConnectionLost(TcpClient failedClient) {
+        if (failedClient == null) {
+            return;
+        }
         HeartbeatMonitor monitor;
         TcpClient client;
+        CompletableFuture<LoginAckMessage> pending;
         synchronized (lifecycleLock) {
+            if (tcpClient != failedClient) {
+                return;
+            }
             monitor = heartbeatMonitor;
             heartbeatMonitor = null;
             client = tcpClient;
             tcpClient = null;
+            authenticatedStudentId = null;
+            pending = pendingLoginAck.getAndSet(null);
+        }
+        if (pending != null) {
+            pending.completeExceptionally(new IOException("Server connection was lost"));
         }
         closeQuietly(monitor);
         closeQuietly(client);
@@ -211,12 +242,8 @@ public final class ClientNetworkRuntime implements AutoCloseable {
                 if (client != tcpClient) {
                     throw new IOException("Server connection changed; please retry login");
                 }
-                client.send(new ProtocolFrame(
-                        MessageType.LOGIN,
-                        ProtocolVersion.CURRENT,
-                        OBJECT_MAPPER.valueToTree(
-                                new LoginMessage(normalizedStudentId, null, null))));
-                LoginAckMessage challenge = readLoginAck(client);
+                LoginAckMessage challenge = sendLoginAndAwait(client,
+                        new LoginMessage(normalizedStudentId, null, null));
                 if (challenge.status() == LoginStatus.REJECTED) {
                     return challenge;
                 }
@@ -231,11 +258,13 @@ public final class ClientNetworkRuntime implements AutoCloseable {
                     key = PasswordProof.deriveKey(
                             password, challenge.salt(), challenge.iterations());
                     String proof = PasswordProof.createProof(key, challenge.nonce());
-                    client.send(new ProtocolFrame(
-                            MessageType.LOGIN,
-                            ProtocolVersion.CURRENT,
-                            OBJECT_MAPPER.valueToTree(new LoginMessage(
-                                    normalizedStudentId, challenge.nonce(), proof))));
+                    LoginAckMessage result = sendLoginAndAwait(client,
+                            new LoginMessage(normalizedStudentId, challenge.nonce(), proof));
+                    if (result.status() != LoginStatus.AUTHENTICATED
+                            && result.status() != LoginStatus.REJECTED) {
+                        throw new IOException("Server returned an invalid login result");
+                    }
+                    return result;
                 } catch (GeneralSecurityException | IllegalArgumentException exception) {
                     throw new IOException("Could not create the student login proof", exception);
                 } finally {
@@ -244,12 +273,6 @@ public final class ClientNetworkRuntime implements AutoCloseable {
                     }
                 }
 
-                LoginAckMessage result = readLoginAck(client);
-                if (result.status() != LoginStatus.AUTHENTICATED
-                        && result.status() != LoginStatus.REJECTED) {
-                    throw new IOException("Server returned an invalid login result");
-                }
-                return result;
             }
         } catch (IOException exception) {
             onConnectionLost();
@@ -259,13 +282,77 @@ public final class ClientNetworkRuntime implements AutoCloseable {
         }
     }
 
-    private static LoginAckMessage readLoginAck(TcpClient client) throws IOException {
-        ProtocolFrame frame = client.receive();
-        if (frame == null || frame.type() != MessageType.LOGIN_ACK
-                || frame.version() != ProtocolVersion.CURRENT) {
-            throw new IOException("Server did not return a valid LOGIN_ACK");
+    private LoginAckMessage sendLoginAndAwait(
+            TcpClient client, LoginMessage message) throws IOException {
+        CompletableFuture<LoginAckMessage> response = new CompletableFuture<>();
+        if (!pendingLoginAck.compareAndSet(null, response)) {
+            throw new IOException("Another Client login exchange is already active");
         }
-        return TcpFrameCodec.payloadAs(frame, LoginAckMessage.class);
+        try {
+            client.send(new ProtocolFrame(
+                    MessageType.LOGIN,
+                    ProtocolVersion.CURRENT,
+                    OBJECT_MAPPER.valueToTree(message)));
+            return response.get();
+        } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
+            throw new IOException("Interrupted while waiting for LOGIN_ACK", exception);
+        } catch (ExecutionException exception) {
+            Throwable cause = exception.getCause();
+            if (cause instanceof IOException ioException) {
+                throw ioException;
+            }
+            throw new IOException("Could not receive LOGIN_ACK", cause);
+        } finally {
+            pendingLoginAck.compareAndSet(response, null);
+        }
+    }
+
+    private void readServerMessages(TcpClient client) {
+        try {
+            ProtocolFrame frame;
+            while (running.get() && client == tcpClient
+                    && (frame = client.receive()) != null) {
+                if (frame.version() != ProtocolVersion.CURRENT) {
+                    throw new IOException("Server sent an unsupported protocol version");
+                }
+                switch (frame.type()) {
+                    case LOGIN_ACK -> {
+                        LoginAckMessage acknowledgment =
+                                TcpFrameCodec.payloadAs(frame, LoginAckMessage.class);
+                        if (acknowledgment.status() == LoginStatus.AUTHENTICATED) {
+                            authenticatedStudentId = acknowledgment.studentId();
+                        }
+                        CompletableFuture<LoginAckMessage> pending = pendingLoginAck.getAndSet(null);
+                        if (pending == null) {
+                            LOG.warn("Received LOGIN_ACK without a pending login exchange");
+                        } else {
+                            pending.complete(acknowledgment);
+                        }
+                    }
+                    case FILE_BEGIN -> receiveFile(client, frame);
+                    default -> LOG.debug("Received {} from Server", frame.type());
+                }
+            }
+            if (client == tcpClient) {
+                onConnectionLost(client);
+            }
+        } catch (IOException | RuntimeException exception) {
+            if (client == tcpClient) {
+                LOG.warn("Server message reader stopped: {}", exception.getMessage(), exception);
+                onConnectionLost(client);
+            }
+        }
+    }
+
+    private void receiveFile(TcpClient client, ProtocolFrame frame) throws IOException {
+        FileBeginMessage begin = TcpFrameCodec.payloadAs(frame, FileBeginMessage.class);
+        FileTransferResultMessage result = fileReceiver.receive(
+                client, begin, authenticatedStudentId);
+        client.send(new ProtocolFrame(
+                MessageType.RESULT,
+                ProtocolVersion.CURRENT,
+                OBJECT_MAPPER.valueToTree(result)));
     }
 
     private static String resolveHostname() {

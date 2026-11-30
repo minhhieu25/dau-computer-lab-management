@@ -123,7 +123,8 @@ public final class ServerApp extends Application {
         navigator.showDashboard(
                 session,
                 this::logout,
-                networkRuntime == null ? null : networkRuntime.getMachineRegistry());
+                networkRuntime == null ? null : networkRuntime.getMachineRegistry(),
+                networkRuntime == null ? null : networkRuntime.getFileDistributionService());
     }
 
     private void logout() {
