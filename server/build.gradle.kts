@@ -21,9 +21,11 @@ dependencies {
     testRuntimeOnly(libs.junit.platform.launcher)
 }
 
+val javafxModules = listOf("javafx.controls", "javafx.fxml", "javafx.swing")
+
 javafx {
     version = libs.versions.javafx.runtime.get()
-    modules = listOf("javafx.controls", "javafx.fxml", "javafx.swing")
+    modules = javafxModules
 }
 
 application {
@@ -34,12 +36,29 @@ tasks.withType<Test>().configureEach {
     include("**/*Test.class", "**/*Tests.class", "**/*TestCase.class", "**/*IT.class")
 }
 
+// The JavaFX plugin configures application:run, but not custom JavaExec tasks.
+fun JavaExec.configureJavaFxRuntime() {
+    doFirst {
+        val fullClasspath = classpath
+        val javafxJars = fullClasspath.filter {
+            it.isFile && it.name.startsWith("javafx-") && it.extension == "jar"
+        }
+        if (javafxJars.isEmpty()) {
+            throw GradleException("JavaFX runtime JARs were not found on the task classpath.")
+        }
+
+        classpath = project.files(fullClasspath.filterNot { it in javafxJars })
+        jvmArgs("--module-path", javafxJars.asPath, "--add-modules", javafxModules.joinToString(","))
+    }
+}
+
 tasks.register<JavaExec>("demoLogin") {
     group = "application"
     description = "Mở màn hình SC_001 với PostgreSQL nhúng và tài khoản demo"
     classpath = sourceSets.test.get().runtimeClasspath
     mainClass.set("com.dau.labmanagement.server.testsupport.LoginDemoLauncher")
     jvmArgs("-Xmx512m", "-XX:MaxMetaspaceSize=192m", "-XX:+UseSerialGC")
+    configureJavaFxRuntime()
 }
 
 tasks.register<JavaExec>("captureScreens") {
@@ -48,6 +67,7 @@ tasks.register<JavaExec>("captureScreens") {
     classpath = sourceSets.test.get().runtimeClasspath
     mainClass.set("com.dau.labmanagement.server.testsupport.ScreenCaptureTool")
     jvmArgs("-Xmx512m", "-XX:MaxMetaspaceSize=192m", "-XX:+UseSerialGC")
+    configureJavaFxRuntime()
 }
 
 tasks.register<JavaExec>("robotLogin") {
@@ -56,4 +76,5 @@ tasks.register<JavaExec>("robotLogin") {
     classpath = sourceSets.test.get().runtimeClasspath
     mainClass.set("com.dau.labmanagement.server.testsupport.RobotLoginDemo")
     jvmArgs("-Xmx512m", "-XX:MaxMetaspaceSize=192m", "-XX:+UseSerialGC")
+    configureJavaFxRuntime()
 }
