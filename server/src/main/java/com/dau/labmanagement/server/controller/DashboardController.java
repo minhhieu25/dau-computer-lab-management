@@ -3,6 +3,7 @@ package com.dau.labmanagement.server.controller;
 import com.dau.labmanagement.server.model.entity.UserRole;
 import com.dau.labmanagement.server.model.service.LoginSession;
 import com.dau.labmanagement.server.model.service.dashboard.MachineSessionRegistry;
+import com.dau.labmanagement.server.network.tcp.ProjectionGateway;
 import javafx.fxml.FXML;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
@@ -33,6 +34,11 @@ public final class DashboardController {
 
     private LoginSession session;
     private MachineSessionRegistry machineRegistry;
+    private ProjectionGateway projectionGateway;
+
+    public void setProjectionGateway(ProjectionGateway gateway) {
+        this.projectionGateway = gateway;
+    }
     private Runnable onLogout = () -> { };
 
     /** Applies the authenticated session and builds the role-scoped navigation. */
@@ -83,6 +89,12 @@ public final class DashboardController {
                 if (session.role() == UserRole.TEACHER
                         && "Dashboard phòng máy".equals(title)) {
                     showTeacherDashboard(title, description);
+
+                } else if (session.role() == UserRole.TEACHER
+                        && "Trình chiếu bài giảng".equals(title)) {
+
+                    showProjection(title, description);
+
                 } else {
                     showPlaceholder(title, description);
                 }
@@ -111,6 +123,22 @@ public final class DashboardController {
         pages.put("Quản lý tài khoản", "Tạo, khóa/mở khóa, đặt lại mật khẩu và xóa tài khoản.");
         pages.put("Quản lý bản ghi", "Xem, xóa bản ghi và cấu hình thời hạn lưu.");
         return pages;
+    }
+
+    private void showProjection(String title, String description) {
+        pageTitle.setText(title);
+
+        if (projectionGateway == null) {
+            showPlaceholder(title,
+                    "Không thể trình chiếu vì Server network chưa khởi động.");
+            return;
+        }
+
+        contentOutlet.getChildren().setAll(
+                new ProjectionView(
+                        projectionGateway,
+                        session,
+                        machineRegistry));
     }
 
     private void showPlaceholder(String title, String description) {

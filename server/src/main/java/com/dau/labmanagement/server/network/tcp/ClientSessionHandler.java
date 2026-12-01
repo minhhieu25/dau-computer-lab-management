@@ -12,6 +12,7 @@ import com.dau.labmanagement.shared.protocol.message.HelloMessage;
 import com.dau.labmanagement.shared.protocol.message.LoginAckMessage;
 import com.dau.labmanagement.shared.protocol.message.LoginMessage;
 import com.dau.labmanagement.shared.protocol.message.LoginStatus;
+import com.dau.labmanagement.shared.protocol.projection.ProjectionLossReport;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.jdbi.v3.core.Jdbi;
 import org.slf4j.Logger;
@@ -33,6 +34,11 @@ public final class ClientSessionHandler implements TcpConnectionHandler {
     private final Jdbi jdbi;
     private final StudentIdentityService identityService;
     private final String serverId;
+    private ProjectionGateway projectionGateway;
+
+    public void setProjectionGateway(ProjectionGateway gateway) {
+        this.projectionGateway = gateway;
+    }
     private final BiConsumer<HelloMessage, String> clientRegistrationObserver;
 
     public ClientSessionHandler(Jdbi jdbi, String serverId) {
@@ -80,6 +86,10 @@ public final class ClientSessionHandler implements TcpConnectionHandler {
         Long activeStudentSessionId = null;
         StudentIdentityService.Challenge challenge = null;
         try {
+            if (projectionGateway != null) {
+                projectionGateway.register(hello.clientId(), socket);
+            }
+
             ProtocolFrame frame;
             while ((frame = TcpFrameCodec.read(socket.getInputStream())) != null) {
                 if (frame.version() != ProtocolVersion.CURRENT) {
@@ -96,11 +106,30 @@ public final class ClientSessionHandler implements TcpConnectionHandler {
                         }
                         activeStudentSessionId = outcome.studentSessionId();
                     }
+                } else if (frame.type() == MessageType.LOSS_REPORT
+                        && projectionGateway != null) {
+
+                    try {
+                        ProjectionLossReport report =
+                                TcpFrameCodec.payloadAs(
+                                        frame, ProjectionLossReport.class);
+
+                        projectionGateway.acceptReport(
+                                hello.clientId(), socket, report);
+
+                    } catch (IOException | IllegalArgumentException exception) {
+                        LOG.warn("Invalid projection loss report from {}", clientId);
+                    }
+
                 } else {
                     LOG.debug("Received {} from connected client {}", frame.type(), clientId);
                 }
             }
         } finally {
+            if (projectionGateway != null) {
+                projectionGateway.unregister(hello.clientId(), socket);
+            }
+
             if (challenge != null) {
                 challenge.clear();
             }
@@ -175,10 +204,12 @@ public final class ClientSessionHandler implements TcpConnectionHandler {
     }
 
     private void writeLoginAck(Socket socket, LoginAckMessage acknowledgment) throws IOException {
-        TcpFrameCodec.write(socket.getOutputStream(), new ProtocolFrame(
-                MessageType.LOGIN_ACK,
-                ProtocolVersion.CURRENT,
-                OBJECT_MAPPER.valueToTree(acknowledgment)));
+        synchronized (socket) {
+            TcpFrameCodec.write(socket.getOutputStream(), new ProtocolFrame(
+                    MessageType.LOGIN_ACK,
+                    ProtocolVersion.CURRENT,
+                    OBJECT_MAPPER.valueToTree(acknowledgment)));
+        }
     }
 
     private static LoginAckMessage rejected(String message) {

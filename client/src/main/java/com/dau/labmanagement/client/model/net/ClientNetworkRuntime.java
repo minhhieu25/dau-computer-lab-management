@@ -1,6 +1,8 @@
 package com.dau.labmanagement.client.model.net;
 
 import com.dau.labmanagement.shared.protocol.MessageType;
+import com.dau.labmanagement.client.model.projection.ClientProjectionController;
+import com.dau.labmanagement.shared.protocol.projection.ProjectionLossReport;
 import com.dau.labmanagement.shared.protocol.PortConstants;
 import com.dau.labmanagement.shared.protocol.ProtocolFrame;
 import com.dau.labmanagement.shared.protocol.ProtocolVersion;
@@ -65,6 +67,29 @@ public final class ClientNetworkRuntime implements AutoCloseable {
     private volatile BeaconListener beaconListener;
     private volatile TcpClient tcpClient;
     private volatile HeartbeatMonitor heartbeatMonitor;
+    private volatile ClientMessageDispatcher dispatcher;
+
+    private volatile Consumer<Boolean> projectionFocusConsumer =
+            active -> { };
+
+    private volatile Consumer<byte[]> projectionFrameConsumer =
+            frame -> { };
+
+    public void setProjectionCallbacks(
+            Consumer<Boolean> focusConsumer,
+            Consumer<byte[]> frameConsumer
+    ) {
+        if (running.get()) {
+            throw new IllegalStateException(
+                    "Configure projection callbacks before starting");
+        }
+
+        projectionFocusConsumer =
+                Objects.requireNonNull(focusConsumer);
+
+        projectionFrameConsumer =
+                Objects.requireNonNull(frameConsumer);
+    }
 
     public ClientNetworkRuntime(Consumer<String> statusConsumer) {
         this(statusConsumer, resolveHostname());
@@ -141,16 +166,52 @@ public final class ClientNetworkRuntime implements AutoCloseable {
             }
 
             socket.setSoTimeout(0);
-            candidateHeartbeat = new HeartbeatMonitor(address, clientId, this::onConnectionLost);
+
+            TcpClient establishedClient = candidate;
+
+            candidateHeartbeat = new HeartbeatMonitor(
+                    address,
+                    clientId,
+                    () -> onConnectionLost(establishedClient));
+
             synchronized (lifecycleLock) {
                 if (!running.get()) {
                     return;
                 }
-                candidateHeartbeat.start();
+
+                ClientProjectionController projection =
+                        new ClientProjectionController(
+                                address,
+                                socket.getLocalAddress(),
+                                active -> {
+                                    if (tcpClient == establishedClient) {
+                                        projectionFocusConsumer.accept(active);
+                                    }
+                                },
+                                frame -> {
+                                    if (tcpClient == establishedClient) {
+                                        projectionFrameConsumer.accept(frame);
+                                    }
+                                },
+                                report -> sendProjectionReport(
+                                        establishedClient, report),
+                                statusConsumer);
+
+                ClientMessageDispatcher newDispatcher =
+                        new ClientMessageDispatcher(
+                                establishedClient,
+                                projection,
+                                () -> onConnectionLost(establishedClient));
+
                 tcpClient = candidate;
                 heartbeatMonitor = candidateHeartbeat;
+                dispatcher = newDispatcher;
+
                 candidate = null;
                 candidateHeartbeat = null;
+
+                newDispatcher.start();
+                heartbeatMonitor.start();
             }
             if (running.get()) {
                 statusConsumer.accept("Connected to server " + acknowledgment.serverId());
@@ -169,19 +230,53 @@ public final class ClientNetworkRuntime implements AutoCloseable {
         }
     }
 
-    private void onConnectionLost() {
-        HeartbeatMonitor monitor;
-        TcpClient client;
-        synchronized (lifecycleLock) {
-            monitor = heartbeatMonitor;
-            heartbeatMonitor = null;
-            client = tcpClient;
-            tcpClient = null;
+    private void sendProjectionReport(
+            TcpClient expectedClient,
+            ProjectionLossReport report
+    ) {
+        if (tcpClient != expectedClient) {
+            return;
         }
-        closeQuietly(monitor);
-        closeQuietly(client);
-        if (running.get()) {
-            statusConsumer.accept("Server connection lost; waiting to reconnect...");
+
+        try {
+            expectedClient.send(new ProtocolFrame(
+                    MessageType.LOSS_REPORT,
+                    ProtocolVersion.CURRENT,
+                    OBJECT_MAPPER.valueToTree(report)));
+
+        } catch (IOException exception) {
+            onConnectionLost(expectedClient);
+        }
+    }
+
+    private void onConnectionLost(TcpClient expectedClient) {
+
+        synchronized (lifecycleLock) {
+
+            if (expectedClient == null || tcpClient != expectedClient) {
+                return;
+            }
+
+            HeartbeatMonitor monitor = heartbeatMonitor;
+            ClientMessageDispatcher previousDispatcher = dispatcher;
+
+            heartbeatMonitor = null;
+            dispatcher = null;
+            tcpClient = null;
+
+            closeQuietly(monitor);
+            closeQuietly(expectedClient);
+
+            if (previousDispatcher != null) {
+                previousDispatcher.close();
+            }
+
+            projectionFocusConsumer.accept(false);
+
+            if (running.get()) {
+                statusConsumer.accept(
+                        "Server connection lost; waiting to reconnect...");
+            }
         }
     }
 
@@ -196,14 +291,27 @@ public final class ClientNetworkRuntime implements AutoCloseable {
      */
     public LoginAckMessage loginStudent(String studentId, char[] password) throws IOException {
         Objects.requireNonNull(password, "password");
+
+        TcpClient loginConnection = null;
+
         try {
             if (studentId == null || studentId.isBlank() || studentId.length() > 50
                     || password.length == 0) {
                 throw new IllegalArgumentException("Student ID and password are required");
             }
             String normalizedStudentId = studentId.trim();
-            TcpClient client = tcpClient;
-            if (!running.get() || client == null) {
+            TcpClient client;
+            ClientMessageDispatcher loginDispatcher;
+
+            synchronized (lifecycleLock) {
+                client = tcpClient;
+                loginDispatcher = dispatcher;
+                loginConnection = client;
+            }
+
+            if (!running.get()
+                    || client == null
+                    || loginDispatcher == null) {
                 throw new IOException("Client is not connected to the server");
             }
 
@@ -216,7 +324,8 @@ public final class ClientNetworkRuntime implements AutoCloseable {
                         ProtocolVersion.CURRENT,
                         OBJECT_MAPPER.valueToTree(
                                 new LoginMessage(normalizedStudentId, null, null))));
-                LoginAckMessage challenge = readLoginAck(client);
+                LoginAckMessage challenge =
+                        loginDispatcher.awaitLoginAck();
                 if (challenge.status() == LoginStatus.REJECTED) {
                     return challenge;
                 }
@@ -244,7 +353,8 @@ public final class ClientNetworkRuntime implements AutoCloseable {
                     }
                 }
 
-                LoginAckMessage result = readLoginAck(client);
+                LoginAckMessage result =
+                        loginDispatcher.awaitLoginAck();
                 if (result.status() != LoginStatus.AUTHENTICATED
                         && result.status() != LoginStatus.REJECTED) {
                     throw new IOException("Server returned an invalid login result");
@@ -252,21 +362,13 @@ public final class ClientNetworkRuntime implements AutoCloseable {
                 return result;
             }
         } catch (IOException exception) {
-            onConnectionLost();
+            onConnectionLost(loginConnection);
             throw exception;
         } finally {
             Arrays.fill(password, '\0');
         }
     }
 
-    private static LoginAckMessage readLoginAck(TcpClient client) throws IOException {
-        ProtocolFrame frame = client.receive();
-        if (frame == null || frame.type() != MessageType.LOGIN_ACK
-                || frame.version() != ProtocolVersion.CURRENT) {
-            throw new IOException("Server did not return a valid LOGIN_ACK");
-        }
-        return TcpFrameCodec.payloadAs(frame, LoginAckMessage.class);
-    }
 
     private static String resolveHostname() {
         try {
@@ -299,6 +401,8 @@ public final class ClientNetworkRuntime implements AutoCloseable {
         BeaconListener listener;
         HeartbeatMonitor monitor;
         TcpClient client;
+        ClientMessageDispatcher previousDispatcher;
+
         synchronized (lifecycleLock) {
             running.set(false);
             listener = beaconListener;
@@ -307,7 +411,17 @@ public final class ClientNetworkRuntime implements AutoCloseable {
             heartbeatMonitor = null;
             client = tcpClient;
             tcpClient = null;
+
+            previousDispatcher = dispatcher;
+            dispatcher = null;
         }
+
+        if (previousDispatcher != null) {
+            previousDispatcher.close();
+        }
+
+        projectionFocusConsumer.accept(false);
+
         if (listener != null) {
             listener.close();
         }

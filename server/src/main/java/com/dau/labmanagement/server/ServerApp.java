@@ -46,7 +46,7 @@ public final class ServerApp extends Application {
         loginService = bootstrapDatabase();
 
         if (jdbi != null) {
-            networkRuntime = new ServerNetworkRuntime(jdbi);
+            networkRuntime = new ServerNetworkRuntime(jdbi, loginSessions);
             try {
                 networkRuntime.start();
             } catch (IOException | RuntimeException exception) {
@@ -123,11 +123,19 @@ public final class ServerApp extends Application {
         navigator.showDashboard(
                 session,
                 this::logout,
-                networkRuntime == null ? null : networkRuntime.getMachineRegistry());
+                networkRuntime == null
+                        ? null : networkRuntime.getMachineRegistry(),
+                networkRuntime == null
+                        ? null : networkRuntime.getProjectionGateway());
     }
 
     private void logout() {
         if (currentSession != null) {
+            if (networkRuntime != null) {
+                networkRuntime.getProjectionGateway()
+                        .ownerLoggedOut(currentSession.sessionId());
+            }
+
             loginSessions.close(currentSession.sessionId());
             LOG.info("Closed Server login session {} for {}",
                     currentSession.sessionId(), currentSession.username());

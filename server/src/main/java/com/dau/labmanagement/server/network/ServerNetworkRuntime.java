@@ -3,6 +3,8 @@ package com.dau.labmanagement.server.network;
 import com.dau.labmanagement.server.model.service.dashboard.MachineSessionRegistry;
 import com.dau.labmanagement.server.network.tcp.ClientSessionHandler;
 import com.dau.labmanagement.server.network.tcp.TcpServer;
+import com.dau.labmanagement.server.network.tcp.ProjectionGateway;
+import com.dau.labmanagement.server.model.service.LoginSessionRegistry;
 import com.dau.labmanagement.server.network.udp.BeaconBroadcaster;
 import com.dau.labmanagement.server.network.udp.HeartbeatReceiver;
 import com.dau.labmanagement.shared.protocol.PortConstants;
@@ -20,6 +22,7 @@ public final class ServerNetworkRuntime implements AutoCloseable {
 
     private final String serverId = UUID.randomUUID().toString();
     private final Jdbi jdbi;
+    private final ProjectionGateway projectionGateway;
     private final MachineSessionRegistry machineRegistry = new MachineSessionRegistry();
 
     private TcpServer tcpServer;
@@ -27,7 +30,19 @@ public final class ServerNetworkRuntime implements AutoCloseable {
     private BeaconBroadcaster beaconBroadcaster;
 
     public ServerNetworkRuntime(Jdbi jdbi) {
+        this(jdbi, new LoginSessionRegistry());
+    }
+
+    public ServerNetworkRuntime(
+            Jdbi jdbi,
+            LoginSessionRegistry loginSessions
+    ) {
         this.jdbi = Objects.requireNonNull(jdbi, "jdbi");
+        this.projectionGateway = new ProjectionGateway(loginSessions);
+    }
+
+    public ProjectionGateway getProjectionGateway() {
+        return projectionGateway;
     }
 
     public MachineSessionRegistry getMachineRegistry() {
@@ -35,16 +50,20 @@ public final class ServerNetworkRuntime implements AutoCloseable {
     }
 
     public void start() throws IOException {
+        ClientSessionHandler handler = new ClientSessionHandler(
+                jdbi,
+                serverId,
+                (hello, ipAddress) -> machineRegistry.register(
+                        hello.clientId(),
+                        hello.hostname(),
+                        ipAddress,
+                        null));
+
+        handler.setProjectionGateway(projectionGateway);
+
         tcpServer = new TcpServer(
                 PortConstants.TCP_SERVER,
-                new ClientSessionHandler(
-                        jdbi,
-                        serverId,
-                        (hello, ipAddress) -> machineRegistry.register(
-                                hello.clientId(),
-                                hello.hostname(),
-                                ipAddress,
-                                null)));
+                handler);
         try {
             heartbeatReceiver = new HeartbeatReceiver(
                     jdbi,
@@ -74,6 +93,8 @@ public final class ServerNetworkRuntime implements AutoCloseable {
 
     @Override
     public void close() throws IOException {
+        projectionGateway.close();
+
         IOException closeFailure = null;
         if (beaconBroadcaster != null) {
             beaconBroadcaster.close();
