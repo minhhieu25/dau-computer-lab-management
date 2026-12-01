@@ -24,6 +24,13 @@ import java.util.function.Consumer;
  */
 public final class ServerNavigator {
 
+    private com.dau.labmanagement.server.model.service.liveview.LiveViewService liveViewService;
+
+    public void setLiveViewService(
+            com.dau.labmanagement.server.model.service.liveview.LiveViewService service) {
+        this.liveViewService = service;
+    }
+
     private static final String LOGIN_VIEW = "/fxml/login.fxml";
     private static final String DASHBOARD_VIEW = "/fxml/dashboard.fxml";
     private static final String STYLESHEET = "/css/server.css";
@@ -82,6 +89,7 @@ public final class ServerNavigator {
         View<DashboardController> view = load(DASHBOARD_VIEW);
         view.controller().setOnLogout(Objects.requireNonNull(onLogout, "onLogout"));
         view.controller().setMachineRegistry(machineRegistry);
+        view.controller().setLiveViewService(liveViewService);
         view.controller().setSession(session);
         stage.setTitle("DAU Lab Management - Server · " + session.roleLabel());
         scene.setRoot(view.root());

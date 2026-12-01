@@ -1,6 +1,9 @@
 package com.dau.labmanagement.client.model.net;
 
+import com.dau.labmanagement.client.model.liveview.ClientLiveViewController;
 import com.dau.labmanagement.shared.protocol.MessageType;
+import java.util.concurrent.CompletableFuture;
+import java.util.function.Supplier;
 import com.dau.labmanagement.shared.protocol.PortConstants;
 import com.dau.labmanagement.shared.protocol.ProtocolFrame;
 import com.dau.labmanagement.shared.protocol.ProtocolVersion;
@@ -65,6 +68,30 @@ public final class ClientNetworkRuntime implements AutoCloseable {
     private volatile BeaconListener beaconListener;
     private volatile TcpClient tcpClient;
     private volatile HeartbeatMonitor heartbeatMonitor;
+    private volatile ClientMessageDispatcher dispatcher;
+
+    private final ClientLiveViewController liveViewController =
+            new ClientLiveViewController();
+
+    public void setMonitoringWarning(
+            Supplier<CompletableFuture<Void>> show,
+            Runnable hide) {
+
+        liveViewController.setWarningActions(show, hide);
+    }
+
+    private void handleServerCommand(
+            TcpClient source, ProtocolFrame frame) {
+
+        synchronized (lifecycleLock) {
+            if (!running.get() || tcpClient != source) {
+                return;
+            }
+
+            liveViewController.handle(
+                    frame, source.socket().getInetAddress());
+        }
+    }
 
     public ClientNetworkRuntime(Consumer<String> statusConsumer) {
         this(statusConsumer, resolveHostname());
@@ -141,14 +168,31 @@ public final class ClientNetworkRuntime implements AutoCloseable {
             }
 
             socket.setSoTimeout(0);
-            candidateHeartbeat = new HeartbeatMonitor(address, clientId, this::onConnectionLost);
+            TcpClient establishedClient = candidate;
+
+            candidateHeartbeat = new HeartbeatMonitor(
+                    address,
+                    clientId,
+                    () -> onConnectionLost(establishedClient));
+
+            ClientMessageDispatcher newDispatcher =
+                    new ClientMessageDispatcher(
+                            establishedClient,
+                            frame -> handleServerCommand(
+                                    establishedClient, frame),
+                            () -> onConnectionLost(
+                                    establishedClient));
             synchronized (lifecycleLock) {
                 if (!running.get()) {
                     return;
                 }
-                candidateHeartbeat.start();
                 tcpClient = candidate;
                 heartbeatMonitor = candidateHeartbeat;
+                dispatcher = newDispatcher;
+
+                candidateHeartbeat.start();
+                newDispatcher.start();
+
                 candidate = null;
                 candidateHeartbeat = null;
             }
@@ -169,19 +213,39 @@ public final class ClientNetworkRuntime implements AutoCloseable {
         }
     }
 
-    private void onConnectionLost() {
+    private void onConnectionLost(TcpClient expectedClient) {
         HeartbeatMonitor monitor;
         TcpClient client;
+        ClientMessageDispatcher previousDispatcher;
+
         synchronized (lifecycleLock) {
+            if (expectedClient == null
+                    || tcpClient != expectedClient) {
+                return;
+            }
+
             monitor = heartbeatMonitor;
             heartbeatMonitor = null;
+
             client = tcpClient;
             tcpClient = null;
+
+            previousDispatcher = dispatcher;
+            dispatcher = null;
+
+            liveViewController.stop();
         }
+
+        if (previousDispatcher != null) {
+            previousDispatcher.close();
+        }
+
         closeQuietly(monitor);
         closeQuietly(client);
+
         if (running.get()) {
-            statusConsumer.accept("Server connection lost; waiting to reconnect...");
+            statusConsumer.accept(
+                    "Server connection lost; waiting to reconnect...");
         }
     }
 
@@ -196,6 +260,7 @@ public final class ClientNetworkRuntime implements AutoCloseable {
      */
     public LoginAckMessage loginStudent(String studentId, char[] password) throws IOException {
         Objects.requireNonNull(password, "password");
+        TcpClient loginConnection = null;
         try {
             if (studentId == null || studentId.isBlank() || studentId.length() > 50
                     || password.length == 0) {
@@ -203,20 +268,29 @@ public final class ClientNetworkRuntime implements AutoCloseable {
             }
             String normalizedStudentId = studentId.trim();
             TcpClient client = tcpClient;
+            loginConnection = client;
+
             if (!running.get() || client == null) {
                 throw new IOException("Client is not connected to the server");
             }
 
             synchronized (client) {
-                if (client != tcpClient) {
-                    throw new IOException("Server connection changed; please retry login");
+                ClientMessageDispatcher loginDispatcher;
+
+                synchronized (lifecycleLock) {
+                    if (client != tcpClient || dispatcher == null) {
+                        throw new IOException(
+                                "Server connection changed; please retry login");
+                    }
+
+                    loginDispatcher = dispatcher;
                 }
                 client.send(new ProtocolFrame(
                         MessageType.LOGIN,
                         ProtocolVersion.CURRENT,
                         OBJECT_MAPPER.valueToTree(
                                 new LoginMessage(normalizedStudentId, null, null))));
-                LoginAckMessage challenge = readLoginAck(client);
+                LoginAckMessage challenge = readLoginAck(loginDispatcher);
                 if (challenge.status() == LoginStatus.REJECTED) {
                     return challenge;
                 }
@@ -244,7 +318,7 @@ public final class ClientNetworkRuntime implements AutoCloseable {
                     }
                 }
 
-                LoginAckMessage result = readLoginAck(client);
+                LoginAckMessage result = readLoginAck(loginDispatcher);
                 if (result.status() != LoginStatus.AUTHENTICATED
                         && result.status() != LoginStatus.REJECTED) {
                     throw new IOException("Server returned an invalid login result");
@@ -252,15 +326,17 @@ public final class ClientNetworkRuntime implements AutoCloseable {
                 return result;
             }
         } catch (IOException exception) {
-            onConnectionLost();
+            onConnectionLost(loginConnection);
             throw exception;
         } finally {
             Arrays.fill(password, '\0');
         }
     }
 
-    private static LoginAckMessage readLoginAck(TcpClient client) throws IOException {
-        ProtocolFrame frame = client.receive();
+    private static LoginAckMessage readLoginAck(
+            ClientMessageDispatcher dispatcher) throws IOException {
+
+        ProtocolFrame frame = dispatcher.awaitLoginReply();
         if (frame == null || frame.type() != MessageType.LOGIN_ACK
                 || frame.version() != ProtocolVersion.CURRENT) {
             throw new IOException("Server did not return a valid LOGIN_ACK");
@@ -299,8 +375,15 @@ public final class ClientNetworkRuntime implements AutoCloseable {
         BeaconListener listener;
         HeartbeatMonitor monitor;
         TcpClient client;
+        ClientMessageDispatcher previousDispatcher;
         synchronized (lifecycleLock) {
             running.set(false);
+
+            liveViewController.stop();
+
+            previousDispatcher = dispatcher;
+            dispatcher = null;
+
             listener = beaconListener;
             beaconListener = null;
             monitor = heartbeatMonitor;
@@ -308,6 +391,10 @@ public final class ClientNetworkRuntime implements AutoCloseable {
             client = tcpClient;
             tcpClient = null;
         }
+        if (previousDispatcher != null) {
+            previousDispatcher.close();
+        }
+
         if (listener != null) {
             listener.close();
         }

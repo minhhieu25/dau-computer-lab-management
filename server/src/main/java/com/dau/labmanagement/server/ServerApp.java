@@ -120,6 +120,12 @@ public final class ServerApp extends Application {
 
     private void onLoginSuccess(LoginSession session) {
         currentSession = session;
+
+        navigator.setLiveViewService(
+                networkRuntime == null
+                        ? null
+                        : networkRuntime.getLiveViewService());
+
         navigator.showDashboard(
                 session,
                 this::logout,
@@ -127,6 +133,13 @@ public final class ServerApp extends Application {
     }
 
     private void logout() {
+        if (networkRuntime != null
+                && networkRuntime.getLiveViewService() != null) {
+            networkRuntime.getLiveViewService().stopMonitoring();
+        }
+
+        navigator.setLiveViewService(null);
+
         if (currentSession != null) {
             loginSessions.close(currentSession.sessionId());
             LOG.info("Closed Server login session {} for {}",

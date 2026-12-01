@@ -30,6 +30,13 @@ public final class ClientSessionHandler implements TcpConnectionHandler {
     private static final Logger LOG = LoggerFactory.getLogger(ClientSessionHandler.class);
     private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
 
+    private ClientConnectionRegistry connectionRegistry;
+
+    public void setConnectionRegistry(
+            ClientConnectionRegistry connectionRegistry) {
+        this.connectionRegistry = connectionRegistry;
+    }
+
     private final Jdbi jdbi;
     private final StudentIdentityService identityService;
     private final String serverId;
@@ -70,12 +77,16 @@ public final class ClientSessionHandler implements TcpConnectionHandler {
         clientRegistrationObserver.accept(
                 hello, socket.getInetAddress().getHostAddress());
 
-        TcpFrameCodec.write(socket.getOutputStream(), new ProtocolFrame(
+        ClientConnectionRegistry.send(socket, new ProtocolFrame(
                 MessageType.HELLO_ACK,
                 ProtocolVersion.CURRENT,
                 OBJECT_MAPPER.valueToTree(
                         new HelloAckMessage(serverId, ProtocolVersion.CURRENT))));
         socket.setSoTimeout(0);
+
+        if (connectionRegistry != null) {
+            connectionRegistry.register(hello.clientId(), socket);
+        }
 
         Long activeStudentSessionId = null;
         StudentIdentityService.Challenge challenge = null;
@@ -101,6 +112,10 @@ public final class ClientSessionHandler implements TcpConnectionHandler {
                 }
             }
         } finally {
+            if (connectionRegistry != null) {
+                connectionRegistry.unregister(hello.clientId(), socket);
+            }
+
             if (challenge != null) {
                 challenge.clear();
             }
@@ -175,7 +190,7 @@ public final class ClientSessionHandler implements TcpConnectionHandler {
     }
 
     private void writeLoginAck(Socket socket, LoginAckMessage acknowledgment) throws IOException {
-        TcpFrameCodec.write(socket.getOutputStream(), new ProtocolFrame(
+        ClientConnectionRegistry.send(socket, new ProtocolFrame(
                 MessageType.LOGIN_ACK,
                 ProtocolVersion.CURRENT,
                 OBJECT_MAPPER.valueToTree(acknowledgment)));

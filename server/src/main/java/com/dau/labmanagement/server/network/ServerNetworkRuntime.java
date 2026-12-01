@@ -2,6 +2,8 @@ package com.dau.labmanagement.server.network;
 
 import com.dau.labmanagement.server.model.service.dashboard.MachineSessionRegistry;
 import com.dau.labmanagement.server.network.tcp.ClientSessionHandler;
+import com.dau.labmanagement.server.network.tcp.ClientConnectionRegistry;
+import com.dau.labmanagement.server.model.service.liveview.LiveViewService;
 import com.dau.labmanagement.server.network.tcp.TcpServer;
 import com.dau.labmanagement.server.network.udp.BeaconBroadcaster;
 import com.dau.labmanagement.server.network.udp.HeartbeatReceiver;
@@ -22,6 +24,19 @@ public final class ServerNetworkRuntime implements AutoCloseable {
     private final Jdbi jdbi;
     private final MachineSessionRegistry machineRegistry = new MachineSessionRegistry();
 
+    private final ClientConnectionRegistry connectionRegistry =
+            new ClientConnectionRegistry();
+
+    private LiveViewService liveViewService;
+
+    public LiveViewService getLiveViewService() {
+        return liveViewService;
+    }
+
+    public ClientConnectionRegistry getConnectionRegistry() {
+        return connectionRegistry;
+    }
+
     private TcpServer tcpServer;
     private HeartbeatReceiver heartbeatReceiver;
     private BeaconBroadcaster beaconBroadcaster;
@@ -35,17 +50,25 @@ public final class ServerNetworkRuntime implements AutoCloseable {
     }
 
     public void start() throws IOException {
-        tcpServer = new TcpServer(
-                PortConstants.TCP_SERVER,
-                new ClientSessionHandler(
-                        jdbi,
-                        serverId,
-                        (hello, ipAddress) -> machineRegistry.register(
-                                hello.clientId(),
-                                hello.hostname(),
-                                ipAddress,
-                                null)));
+        ClientSessionHandler handler = new ClientSessionHandler(
+                jdbi,
+                serverId,
+                (hello, ipAddress) -> machineRegistry.register(
+                        hello.clientId(),
+                        hello.hostname(),
+                        ipAddress,
+                        null));
+
+        handler.setConnectionRegistry(connectionRegistry);
+
         try {
+            tcpServer = new TcpServer(
+                    PortConstants.TCP_SERVER, handler);
+
+            liveViewService = new LiveViewService(
+                    connectionRegistry,
+                    PortConstants.UDP_LIVE_VIEW);
+
             heartbeatReceiver = new HeartbeatReceiver(
                     jdbi,
                     heartbeat -> machineRegistry.heartbeat(
@@ -75,6 +98,11 @@ public final class ServerNetworkRuntime implements AutoCloseable {
     @Override
     public void close() throws IOException {
         IOException closeFailure = null;
+
+        if (liveViewService != null) {
+            liveViewService.close();
+            liveViewService = null;
+        }
         if (beaconBroadcaster != null) {
             beaconBroadcaster.close();
         }
