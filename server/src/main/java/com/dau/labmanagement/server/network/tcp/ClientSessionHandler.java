@@ -4,6 +4,7 @@ import com.dau.labmanagement.server.model.dao.MachineDao;
 import com.dau.labmanagement.server.model.dao.StudentSessionDao;
 import com.dau.labmanagement.server.model.service.StudentIdentityService;
 import com.dau.labmanagement.shared.protocol.MessageType;
+import com.dau.labmanagement.shared.protocol.classroom.LockCommandResult;
 import com.dau.labmanagement.shared.protocol.ProtocolFrame;
 import com.dau.labmanagement.shared.protocol.ProtocolVersion;
 import com.dau.labmanagement.shared.protocol.codec.TcpFrameCodec;
@@ -33,6 +34,11 @@ public final class ClientSessionHandler implements TcpConnectionHandler {
     private final Jdbi jdbi;
     private final StudentIdentityService identityService;
     private final String serverId;
+    private ClassroomLockGateway lockGateway;
+
+    public void setLockGateway(ClassroomLockGateway lockGateway) {
+        this.lockGateway = lockGateway;
+    }
     private final BiConsumer<HelloMessage, String> clientRegistrationObserver;
 
     public ClientSessionHandler(Jdbi jdbi, String serverId) {
@@ -80,6 +86,10 @@ public final class ClientSessionHandler implements TcpConnectionHandler {
         Long activeStudentSessionId = null;
         StudentIdentityService.Challenge challenge = null;
         try {
+            if (lockGateway != null) {
+                lockGateway.register(clientId.toString(), socket);
+            }
+
             ProtocolFrame frame;
             while ((frame = TcpFrameCodec.read(socket.getInputStream())) != null) {
                 if (frame.version() != ProtocolVersion.CURRENT) {
@@ -96,11 +106,29 @@ public final class ClientSessionHandler implements TcpConnectionHandler {
                         }
                         activeStudentSessionId = outcome.studentSessionId();
                     }
+                } else if (frame.type() == MessageType.RESULT
+                        && lockGateway != null
+                        && frame.payload().has("commandId")
+                        && frame.payload().has("sequence")
+                        && frame.payload().has("locked")
+                        && frame.payload().has("success")) {
+
+                    LockCommandResult result =
+                            TcpFrameCodec.payloadAs(
+                                    frame, LockCommandResult.class);
+
+                    lockGateway.acceptResult(
+                            clientId.toString(), socket, result);
+
                 } else {
                     LOG.debug("Received {} from connected client {}", frame.type(), clientId);
                 }
             }
         } finally {
+            if (lockGateway != null) {
+                lockGateway.unregister(clientId.toString(), socket);
+            }
+
             if (challenge != null) {
                 challenge.clear();
             }
@@ -175,10 +203,12 @@ public final class ClientSessionHandler implements TcpConnectionHandler {
     }
 
     private void writeLoginAck(Socket socket, LoginAckMessage acknowledgment) throws IOException {
-        TcpFrameCodec.write(socket.getOutputStream(), new ProtocolFrame(
-                MessageType.LOGIN_ACK,
-                ProtocolVersion.CURRENT,
-                OBJECT_MAPPER.valueToTree(acknowledgment)));
+        synchronized (socket) {
+            TcpFrameCodec.write(socket.getOutputStream(), new ProtocolFrame(
+                    MessageType.LOGIN_ACK,
+                    ProtocolVersion.CURRENT,
+                    OBJECT_MAPPER.valueToTree(acknowledgment)));
+        }
     }
 
     private static LoginAckMessage rejected(String message) {

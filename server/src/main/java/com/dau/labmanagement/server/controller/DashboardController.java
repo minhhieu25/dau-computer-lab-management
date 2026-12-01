@@ -4,6 +4,7 @@ import com.dau.labmanagement.server.model.entity.UserRole;
 import com.dau.labmanagement.server.model.service.LoginSession;
 import com.dau.labmanagement.server.model.service.dashboard.MachineSessionRegistry;
 import javafx.fxml.FXML;
+import com.dau.labmanagement.server.network.tcp.ClassroomLockGateway;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
 import javafx.scene.layout.StackPane;
@@ -33,6 +34,11 @@ public final class DashboardController {
 
     private LoginSession session;
     private MachineSessionRegistry machineRegistry;
+    private ClassroomLockGateway lockGateway;
+
+    public void setLockGateway(ClassroomLockGateway lockGateway) {
+        this.lockGateway = lockGateway;
+    }
     private Runnable onLogout = () -> { };
 
     /** Applies the authenticated session and builds the role-scoped navigation. */
@@ -83,6 +89,18 @@ public final class DashboardController {
                 if (session.role() == UserRole.TEACHER
                         && "Dashboard phòng máy".equals(title)) {
                     showTeacherDashboard(title, description);
+                } else if (session.role() == UserRole.TEACHER
+                        && "Khóa / Mở khóa".equals(title)
+                        && lockGateway != null
+                        && machineRegistry != null) {
+
+                    pageTitle.setText(title);
+                    contentOutlet.getChildren().setAll(
+                            new ClassroomLockView(
+                                    machineRegistry,
+                                    lockGateway,
+                                    session));
+
                 } else {
                     showPlaceholder(title, description);
                 }

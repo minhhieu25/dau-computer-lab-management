@@ -7,6 +7,7 @@ import com.dau.labmanagement.server.model.service.LoginService;
 import com.dau.labmanagement.server.model.service.LoginSession;
 import com.dau.labmanagement.server.model.service.dashboard.MachineSessionRegistry;
 import javafx.fxml.FXMLLoader;
+import com.dau.labmanagement.server.network.tcp.ClassroomLockGateway;
 import javafx.scene.Parent;
 import javafx.scene.Scene;
 import javafx.scene.layout.StackPane;
@@ -79,7 +80,17 @@ public final class ServerNavigator {
             LoginSession session,
             Runnable onLogout,
             MachineSessionRegistry machineRegistry) {
+        showDashboard(session, onLogout, machineRegistry, null);
+    }
+
+    public void showDashboard(
+            LoginSession session,
+            Runnable onLogout,
+            MachineSessionRegistry machineRegistry,
+            ClassroomLockGateway lockGateway) {
+
         View<DashboardController> view = load(DASHBOARD_VIEW);
+        view.controller().setLockGateway(lockGateway);
         view.controller().setOnLogout(Objects.requireNonNull(onLogout, "onLogout"));
         view.controller().setMachineRegistry(machineRegistry);
         view.controller().setSession(session);
