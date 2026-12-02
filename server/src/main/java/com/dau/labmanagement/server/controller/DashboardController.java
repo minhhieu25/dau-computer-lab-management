@@ -2,6 +2,7 @@ package com.dau.labmanagement.server.controller;
 
 import com.dau.labmanagement.server.model.entity.UserRole;
 import com.dau.labmanagement.server.model.service.LoginSession;
+import com.dau.labmanagement.server.model.service.AccountManagementService;
 import com.dau.labmanagement.server.model.service.dashboard.MachineSessionRegistry;
 import javafx.fxml.FXML;
 import javafx.scene.control.Button;
@@ -33,6 +34,7 @@ public final class DashboardController {
 
     private LoginSession session;
     private MachineSessionRegistry machineRegistry;
+    private AccountManagementService accountManagementService;
     private Runnable onLogout = () -> { };
 
     /** Applies the authenticated session and builds the role-scoped navigation. */
@@ -55,6 +57,10 @@ public final class DashboardController {
     /** Supplies the live machine state used by the teacher dashboard. */
     public void setMachineRegistry(MachineSessionRegistry machineRegistry) {
         this.machineRegistry = machineRegistry;
+    }
+
+    public void setAccountManagementService(AccountManagementService service) {
+        this.accountManagementService = service;
     }
 
     /** Returns the active session, or null before {@link #setSession(LoginSession)}. */
@@ -80,7 +86,11 @@ public final class DashboardController {
             button.setOnAction(event -> {
                 navigation.getChildren().forEach(node -> node.getStyleClass().remove("nav-active"));
                 button.getStyleClass().add("nav-active");
-                if (session.role() == UserRole.TEACHER
+                if (session.role() == UserRole.ADMIN && "Quản lý tài khoản".equals(title)
+                        && accountManagementService != null) {
+                    pageTitle.setText(title);
+                    contentOutlet.getChildren().setAll(new AccountManagementView(session, accountManagementService));
+                } else if (session.role() == UserRole.TEACHER
                         && "Dashboard phòng máy".equals(title)) {
                     showTeacherDashboard(title, description);
                 } else {
