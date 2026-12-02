@@ -7,6 +7,7 @@ import com.dau.labmanagement.server.config.JdbiProvider;
 import com.dau.labmanagement.server.model.service.JdbiLoginService;
 import com.dau.labmanagement.server.model.service.LoginService;
 import com.dau.labmanagement.server.model.service.LoginSession;
+import com.dau.labmanagement.server.model.service.SubmissionService;
 import com.dau.labmanagement.server.model.service.LoginSessionRegistry;
 import com.dau.labmanagement.server.model.service.dashboard.DashboardDatabaseService;
 import com.dau.labmanagement.server.network.ServerNetworkRuntime;
@@ -123,7 +124,8 @@ public final class ServerApp extends Application {
         navigator.showDashboard(
                 session,
                 this::logout,
-                networkRuntime == null ? null : networkRuntime.getMachineRegistry());
+                networkRuntime == null ? null : networkRuntime.getMachineRegistry(),
+                jdbi == null ? null : new SubmissionService(jdbi));
     }
 
     private void logout() {

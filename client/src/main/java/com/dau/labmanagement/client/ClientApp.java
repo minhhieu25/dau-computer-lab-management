@@ -23,6 +23,7 @@ public final class ClientApp extends Application {
         ClientShellController controller = loader.getController();
         networkRuntime = new ClientNetworkRuntime(controller::setNetworkStatus);
         controller.setLoginAction(networkRuntime::loginStudent);
+        controller.setSubmissionAction(networkRuntime::submitNopBai);
         networkRuntime.start();
 
         Scene scene = new Scene(root, 1180, 760);

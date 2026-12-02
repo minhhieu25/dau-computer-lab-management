@@ -18,13 +18,17 @@ import org.slf4j.LoggerFactory;
 import java.io.IOException;
 import java.net.InetAddress;
 import java.net.Socket;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.security.GeneralSecurityException;
 import java.time.Duration;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
+import java.util.stream.Stream;
 
 public final class ClientNetworkRuntime implements AutoCloseable {
 
@@ -65,6 +69,7 @@ public final class ClientNetworkRuntime implements AutoCloseable {
     private volatile BeaconListener beaconListener;
     private volatile TcpClient tcpClient;
     private volatile HeartbeatMonitor heartbeatMonitor;
+    private volatile String authenticatedStudentId;
 
     public ClientNetworkRuntime(Consumer<String> statusConsumer) {
         this(statusConsumer, resolveHostname());
@@ -249,6 +254,7 @@ public final class ClientNetworkRuntime implements AutoCloseable {
                         && result.status() != LoginStatus.REJECTED) {
                     throw new IOException("Server returned an invalid login result");
                 }
+                if (result.status() == LoginStatus.AUTHENTICATED) authenticatedStudentId = normalizedStudentId;
                 return result;
             }
         } catch (IOException exception) {
@@ -256,6 +262,52 @@ public final class ClientNetworkRuntime implements AutoCloseable {
             throw exception;
         } finally {
             Arrays.fill(password, '\0');
+        }
+    }
+
+    /** Sends every regular file under the Client's NopBai folder to the active collection. */
+    public int submitNopBai(Consumer<String> progress) throws IOException {
+        String studentId = authenticatedStudentId;
+        TcpClient client = tcpClient;
+        if (studentId == null || client == null) throw new IOException("Đăng nhập sinh viên trước khi nộp bài.");
+        Path root = Path.of(System.getProperty("user.home"), "NopBai");
+        if (!Files.isDirectory(root)) throw new IOException("Không tìm thấy thư mục " + root);
+        try (Stream<Path> paths = Files.walk(root)) {
+            List<Path> files = paths.filter(Files::isRegularFile).sorted().toList();
+            if (files.isEmpty()) throw new IOException("Thư mục NopBai không có tệp.");
+            int sent = 0;
+            synchronized (client) {
+                if (client != tcpClient) throw new IOException("Kết nối Server đã thay đổi.");
+                for (int fileIndex = 0; fileIndex < files.size(); fileIndex++) {
+                    Path file = files.get(fileIndex);
+                    String relative = root.relativize(file).toString().replace('\\', '/');
+                    client.send(new ProtocolFrame(MessageType.FILE_BEGIN, ProtocolVersion.CURRENT,
+                            OBJECT_MAPPER.valueToTree(java.util.Map.of(
+                                    "relativePath", relative, "lastFile", fileIndex == files.size() - 1))));
+                    try (var input = Files.newInputStream(file)) {
+                        byte[] chunk = new byte[192 * 1024];
+                        int count;
+                        while ((count = input.read(chunk)) >= 0) {
+                            if (count == 0) continue;
+                            String encoded = java.util.Base64.getEncoder().encodeToString(Arrays.copyOf(chunk, count));
+                            client.send(new ProtocolFrame(MessageType.FILE_CHUNK, ProtocolVersion.CURRENT,
+                                    OBJECT_MAPPER.valueToTree(java.util.Map.of("data", encoded))));
+                        }
+                    }
+                    client.send(new ProtocolFrame(MessageType.FILE_END, ProtocolVersion.CURRENT,
+                            OBJECT_MAPPER.createObjectNode()));
+                    ProtocolFrame result = client.receive();
+                    if (result == null || result.type() != MessageType.RESULT
+                            || !result.payload().path("success").asBoolean(false)) {
+                        throw new IOException("Server did not confirm file receipt");
+                    }
+                    progress.accept("Đã gửi " + (++sent) + "/" + files.size() + " tệp");
+                }
+            }
+            return sent;
+        } catch (IOException exception) {
+            onConnectionLost();
+            throw exception;
         }
     }
 

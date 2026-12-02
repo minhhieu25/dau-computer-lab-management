@@ -3,6 +3,7 @@ package com.dau.labmanagement.server.network.tcp;
 import com.dau.labmanagement.server.model.dao.MachineDao;
 import com.dau.labmanagement.server.model.dao.StudentSessionDao;
 import com.dau.labmanagement.server.model.service.StudentIdentityService;
+import com.dau.labmanagement.server.model.service.SubmissionService;
 import com.dau.labmanagement.shared.protocol.MessageType;
 import com.dau.labmanagement.shared.protocol.ProtocolFrame;
 import com.dau.labmanagement.shared.protocol.ProtocolVersion;
@@ -22,6 +23,8 @@ import java.net.Socket;
 import java.time.OffsetDateTime;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.Base64;
+import java.util.Map;
 import java.util.function.BiConsumer;
 
 /** Handles a connected Client independently of whether a student has logged in. */
@@ -32,6 +35,7 @@ public final class ClientSessionHandler implements TcpConnectionHandler {
 
     private final Jdbi jdbi;
     private final StudentIdentityService identityService;
+    private final SubmissionService submissionService;
     private final String serverId;
     private final BiConsumer<HelloMessage, String> clientRegistrationObserver;
 
@@ -45,6 +49,7 @@ public final class ClientSessionHandler implements TcpConnectionHandler {
             BiConsumer<HelloMessage, String> clientRegistrationObserver) {
         this.jdbi = Objects.requireNonNull(jdbi, "jdbi");
         this.identityService = new StudentIdentityService(jdbi);
+        this.submissionService = new SubmissionService(jdbi);
         this.serverId = Objects.requireNonNull(serverId, "serverId");
         this.clientRegistrationObserver = Objects.requireNonNull(
                 clientRegistrationObserver, "clientRegistrationObserver");
@@ -79,6 +84,8 @@ public final class ClientSessionHandler implements TcpConnectionHandler {
 
         Long activeStudentSessionId = null;
         StudentIdentityService.Challenge challenge = null;
+        SubmissionService.Upload upload = null;
+        boolean lastUploadFile = false;
         try {
             ProtocolFrame frame;
             while ((frame = TcpFrameCodec.read(socket.getInputStream())) != null) {
@@ -96,11 +103,30 @@ public final class ClientSessionHandler implements TcpConnectionHandler {
                         }
                         activeStudentSessionId = outcome.studentSessionId();
                     }
+                } else if (frame.type() == MessageType.FILE_BEGIN) {
+                    if (activeStudentSessionId == null || upload != null) {
+                        throw new IOException("Student must be logged in and no file may already be transferring");
+                    }
+                    String relativePath = frame.payload().path("relativePath").asText("");
+                    upload = submissionService.begin(activeStudentSessionId, relativePath);
+                    lastUploadFile = frame.payload().path("lastFile").asBoolean(false);
+                } else if (frame.type() == MessageType.FILE_CHUNK) {
+                    if (upload == null) throw new IOException("FILE_CHUNK without FILE_BEGIN");
+                    try { upload.write(Base64.getDecoder().decode(frame.payload().path("data").asText())); }
+                    catch (IllegalArgumentException exception) { throw new IOException("Invalid file chunk encoding", exception); }
+                } else if (frame.type() == MessageType.FILE_END) {
+                    if (upload == null) throw new IOException("FILE_END without FILE_BEGIN");
+                    submissionService.finish(upload, lastUploadFile);
+                    upload = null;
+                    TcpFrameCodec.write(socket.getOutputStream(), new ProtocolFrame(
+                            MessageType.RESULT, ProtocolVersion.CURRENT,
+                            OBJECT_MAPPER.valueToTree(Map.of("success", true))));
                 } else {
                     LOG.debug("Received {} from connected client {}", frame.type(), clientId);
                 }
             }
         } finally {
+            if (upload != null) submissionService.abort(upload);
             if (challenge != null) {
                 challenge.clear();
             }

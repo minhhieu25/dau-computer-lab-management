@@ -2,6 +2,7 @@ package com.dau.labmanagement.server.model.dao;
 
 import com.dau.labmanagement.server.model.entity.MachineRow;
 import org.jdbi.v3.sqlobject.customizer.Bind;
+import org.jdbi.v3.sqlobject.config.RegisterConstructorMapper;
 import org.jdbi.v3.sqlobject.statement.SqlQuery;
 import org.jdbi.v3.sqlobject.statement.SqlUpdate;
 
@@ -15,6 +16,7 @@ import java.util.UUID;
  * DAO for the {@code machine} table. Heartbeat updates keep
  * last_seen_at / last_rtt_ms / packet_loss_percent fresh for the status grid (BR-01).
  */
+@RegisterConstructorMapper(MachineRow.class)
 public interface MachineDao {
 
     @SqlQuery("""

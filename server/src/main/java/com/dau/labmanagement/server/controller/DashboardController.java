@@ -2,6 +2,7 @@ package com.dau.labmanagement.server.controller;
 
 import com.dau.labmanagement.server.model.entity.UserRole;
 import com.dau.labmanagement.server.model.service.LoginSession;
+import com.dau.labmanagement.server.model.service.SubmissionService;
 import com.dau.labmanagement.server.model.service.dashboard.MachineSessionRegistry;
 import javafx.fxml.FXML;
 import javafx.scene.control.Button;
@@ -34,6 +35,7 @@ public final class DashboardController {
     private LoginSession session;
     private MachineSessionRegistry machineRegistry;
     private Runnable onLogout = () -> { };
+    private SubmissionService submissionService;
 
     /** Applies the authenticated session and builds the role-scoped navigation. */
     public void setSession(LoginSession session) {
@@ -55,6 +57,10 @@ public final class DashboardController {
     /** Supplies the live machine state used by the teacher dashboard. */
     public void setMachineRegistry(MachineSessionRegistry machineRegistry) {
         this.machineRegistry = machineRegistry;
+    }
+
+    public void setSubmissionService(SubmissionService service) {
+        this.submissionService = service;
     }
 
     /** Returns the active session, or null before {@link #setSession(LoginSession)}. */
@@ -80,7 +86,12 @@ public final class DashboardController {
             button.setOnAction(event -> {
                 navigation.getChildren().forEach(node -> node.getStyleClass().remove("nav-active"));
                 button.getStyleClass().add("nav-active");
-                if (session.role() == UserRole.TEACHER
+                if (session.role() == UserRole.TEACHER && "Thu bài".equals(title)
+                        && submissionService != null && machineRegistry != null) {
+                    pageTitle.setText(title);
+                    contentOutlet.getChildren().setAll(new SubmissionManagementView(
+                            session, machineRegistry, submissionService));
+                } else if (session.role() == UserRole.TEACHER
                         && "Dashboard phòng máy".equals(title)) {
                     showTeacherDashboard(title, description);
                 } else {
@@ -101,6 +112,7 @@ public final class DashboardController {
         pages.put("Khóa / Mở khóa", "Khóa hoặc mở khóa máy sinh viên.");
         pages.put("Trình chiếu bài giảng", "Phát bài giảng tới các máy sinh viên.");
         pages.put("Gửi tài liệu", "Gửi tài liệu vào thư mục DeBai của sinh viên.");
+        pages.put("Thu bài", "Tạo đợt thu, chọn máy và theo dõi trạng thái nộp bài.");
         pages.put("Bản ghi của tôi", "Các bản ghi do chính giảng viên này tạo.");
         return pages;
     }
