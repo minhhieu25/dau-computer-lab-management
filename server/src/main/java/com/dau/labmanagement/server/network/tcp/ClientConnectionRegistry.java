@@ -22,6 +22,7 @@ import java.time.Duration;
 import java.util.HexFormat;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ConcurrentHashMap;
@@ -67,6 +68,26 @@ public final class ClientConnectionRegistry {
         }
     }
 
+    public Optional<Socket> find(String clientId) {
+        ClientConnection connection = connections.get(clientId);
+        return connection == null
+                || connection.socket().isClosed()
+                ? Optional.empty()
+                : Optional.of(connection.socket());
+    }
+
+    public Set<String> connectedClients() {
+        return Set.copyOf(connections.keySet());
+    }
+
+    public static void send(Socket socket, ProtocolFrame frame)
+            throws IOException {
+        Objects.requireNonNull(socket, "socket");
+        synchronized (socket) {
+            TcpFrameCodec.write(socket.getOutputStream(), frame);
+        }
+    }
+
     public Optional<ClientConnection> findAuthenticated(String clientId, String studentId) {
         ClientConnection connection = connections.get(clientId);
         if (connection == null || !connection.isAuthenticatedAs(studentId)) {
@@ -79,7 +100,7 @@ public final class ClientConnectionRegistry {
 
         private final String clientId;
         private final Socket socket;
-        private final Object outputLock = new Object();
+        private final Object outputLock;
         private final Object transferStateLock = new Object();
         private volatile TransferHandle activeTransfer;
         private volatile long studentSessionId;
@@ -89,6 +110,7 @@ public final class ClientConnectionRegistry {
         private ClientConnection(String clientId, Socket socket) {
             this.clientId = clientId;
             this.socket = socket;
+            this.outputLock = socket;
         }
 
         public String clientId() {

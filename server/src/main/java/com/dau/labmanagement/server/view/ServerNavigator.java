@@ -5,8 +5,11 @@ import com.dau.labmanagement.server.controller.DashboardController;
 import com.dau.labmanagement.server.controller.LoginController;
 import com.dau.labmanagement.server.model.service.LoginService;
 import com.dau.labmanagement.server.model.service.LoginSession;
+import com.dau.labmanagement.server.model.service.AccountManagementService;
 import com.dau.labmanagement.server.model.service.dashboard.MachineSessionRegistry;
 import com.dau.labmanagement.server.model.service.filedistribution.FileDistributionService;
+import com.dau.labmanagement.server.network.tcp.ProjectionGateway;
+import com.dau.labmanagement.server.network.tcp.ClassroomLockGateway;
 import javafx.fxml.FXMLLoader;
 import javafx.scene.Parent;
 import javafx.scene.Scene;
@@ -24,6 +27,13 @@ import java.util.function.Consumer;
  * role-scoped dashboard shell after a successful login.
  */
 public final class ServerNavigator {
+
+    private com.dau.labmanagement.server.model.service.liveview.LiveViewService liveViewService;
+
+    public void setLiveViewService(
+            com.dau.labmanagement.server.model.service.liveview.LiveViewService service) {
+        this.liveViewService = service;
+    }
 
     private static final String LOGIN_VIEW = "/fxml/login.fxml";
     private static final String DASHBOARD_VIEW = "/fxml/dashboard.fxml";
@@ -66,7 +76,7 @@ public final class ServerNavigator {
      * @param onLogout callback invoked when the user logs out
      */
     public void showDashboard(LoginSession session, Runnable onLogout) {
-        showDashboard(session, onLogout, null);
+        showDashboard(session, onLogout, null, null, null, null, null);
     }
 
     /**
@@ -80,26 +90,89 @@ public final class ServerNavigator {
             LoginSession session,
             Runnable onLogout,
             MachineSessionRegistry machineRegistry) {
-        showDashboard(session, onLogout, machineRegistry, null);
+        showDashboard(session, onLogout, machineRegistry, null, null, null, null);
     }
 
-    /**
-     * Shows the dashboard and wires the SC-010 transfer service for teachers.
-     *
-     * @param session the authenticated Server session
-     * @param onLogout callback invoked when the user logs out
-     * @param machineRegistry live network state, or null when unavailable
-     * @param fileDistributionService SC-010 service, or null when unavailable
-     */
     public void showDashboard(
             LoginSession session,
             Runnable onLogout,
             MachineSessionRegistry machineRegistry,
             FileDistributionService fileDistributionService) {
+        showDashboard(
+                session,
+                onLogout,
+                machineRegistry,
+                null,
+                null,
+                null,
+                fileDistributionService);
+    }
+
+    public void showDashboard(
+            LoginSession session,
+            Runnable onLogout,
+            MachineSessionRegistry machineRegistry,
+            ProjectionGateway projectionGateway
+    ) {
+        showDashboard(
+                session,
+                onLogout,
+                machineRegistry,
+                null,
+                null,
+                projectionGateway,
+                null);
+    }
+
+    public void showDashboard(
+            LoginSession session,
+            Runnable onLogout,
+            MachineSessionRegistry machineRegistry,
+            AccountManagementService accountManagementService,
+            ClassroomLockGateway lockGateway) {
+        showDashboard(
+                session,
+                onLogout,
+                machineRegistry,
+                accountManagementService,
+                lockGateway,
+                null,
+                null);
+    }
+
+    public void showDashboard(
+            LoginSession session,
+            Runnable onLogout,
+            MachineSessionRegistry machineRegistry,
+            AccountManagementService accountManagementService,
+            ClassroomLockGateway lockGateway,
+            ProjectionGateway projectionGateway) {
+        showDashboard(
+                session,
+                onLogout,
+                machineRegistry,
+                accountManagementService,
+                lockGateway,
+                projectionGateway,
+                null);
+    }
+
+    public void showDashboard(
+            LoginSession session,
+            Runnable onLogout,
+            MachineSessionRegistry machineRegistry,
+            AccountManagementService accountManagementService,
+            ClassroomLockGateway lockGateway,
+            ProjectionGateway projectionGateway,
+            FileDistributionService fileDistributionService) {
         View<DashboardController> view = load(DASHBOARD_VIEW);
+        view.controller().setLockGateway(lockGateway);
         view.controller().setOnLogout(Objects.requireNonNull(onLogout, "onLogout"));
         view.controller().setMachineRegistry(machineRegistry);
         view.controller().setFileDistributionService(fileDistributionService);
+        view.controller().setLiveViewService(liveViewService);
+        view.controller().setProjectionGateway(projectionGateway);
+        view.controller().setAccountManagementService(accountManagementService);
         view.controller().setSession(session);
         stage.setTitle("DAU Lab Management - Server · " + session.roleLabel());
         scene.setRoot(view.root());
