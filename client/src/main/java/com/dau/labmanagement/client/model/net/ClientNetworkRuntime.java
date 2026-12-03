@@ -1,17 +1,18 @@
 package com.dau.labmanagement.client.model.net;
 
+import com.dau.labmanagement.client.agent.FileReceiver;
 import com.dau.labmanagement.client.model.liveview.ClientLiveViewController;
 import com.dau.labmanagement.client.model.classroom.ClientLockState;
 import com.dau.labmanagement.client.model.projection.ClientProjectionController;
 import com.dau.labmanagement.shared.protocol.MessageType;
 import com.dau.labmanagement.shared.protocol.projection.ProjectionLossReport;
 
-import java.util.concurrent.CompletableFuture;
-import java.util.function.Supplier;
 import com.dau.labmanagement.shared.protocol.PortConstants;
 import com.dau.labmanagement.shared.protocol.ProtocolFrame;
 import com.dau.labmanagement.shared.protocol.ProtocolVersion;
 import com.dau.labmanagement.shared.protocol.codec.TcpFrameCodec;
+import com.dau.labmanagement.shared.protocol.message.FileBeginMessage;
+import com.dau.labmanagement.shared.protocol.message.FileTransferResultMessage;
 import com.dau.labmanagement.shared.protocol.message.HelloAckMessage;
 import com.dau.labmanagement.shared.protocol.message.HelloMessage;
 import com.dau.labmanagement.shared.protocol.message.LoginAckMessage;
@@ -30,9 +31,11 @@ import java.time.Duration;
 import java.util.Arrays;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 
 public final class ClientNetworkRuntime implements AutoCloseable {
 
@@ -69,10 +72,12 @@ public final class ClientNetworkRuntime implements AutoCloseable {
     private final Consumer<String> statusConsumer;
     private final AtomicBoolean connecting = new AtomicBoolean();
     private final AtomicBoolean running = new AtomicBoolean();
+    private final FileReceiver fileReceiver = new FileReceiver();
     private final Object lifecycleLock = new Object();
     private volatile BeaconListener beaconListener;
     private volatile TcpClient tcpClient;
     private volatile HeartbeatMonitor heartbeatMonitor;
+    private volatile String authenticatedStudentId;
     private volatile ClientMessageDispatcher dispatcher;
 
     private final ClientLiveViewController liveViewController =
@@ -87,14 +92,33 @@ public final class ClientNetworkRuntime implements AutoCloseable {
 
     private void handleServerCommand(
             TcpClient source, ProtocolFrame frame) {
+        if (!running.get() || tcpClient != source) {
+            return;
+        }
+
+        if (frame.type() == MessageType.FILE_BEGIN) {
+            try {
+                FileBeginMessage begin =
+                        TcpFrameCodec.payloadAs(frame, FileBeginMessage.class);
+                FileTransferResultMessage result = fileReceiver.receive(
+                        source, begin, authenticatedStudentId);
+                source.send(new ProtocolFrame(
+                        MessageType.RESULT,
+                        ProtocolVersion.CURRENT,
+                        OBJECT_MAPPER.valueToTree(result)));
+            } catch (IOException exception) {
+                LOG.warn("File transfer from Server could not be completed: {}",
+                        exception.getMessage());
+                onConnectionLost(source);
+            }
+            return;
+        }
 
         synchronized (lifecycleLock) {
-            if (!running.get() || tcpClient != source) {
-                return;
+            if (running.get() && tcpClient == source) {
+                liveViewController.handle(
+                        frame, source.socket().getInetAddress());
             }
-
-            liveViewController.handle(
-                    frame, source.socket().getInetAddress());
         }
     }
 
@@ -251,10 +275,12 @@ public final class ClientNetworkRuntime implements AutoCloseable {
                                 projection,
                                 frame -> handleServerCommand(
                                         establishedClient, frame),
+                                this::handleLoginAcknowledgment,
                                 () -> onConnectionLost(
                                         establishedClient));
 
-                tcpClient = candidate;
+                tcpClient = establishedClient;
+                authenticatedStudentId = null;
                 heartbeatMonitor = candidateHeartbeat;
                 dispatcher = newDispatcher;
 
@@ -300,11 +326,16 @@ public final class ClientNetworkRuntime implements AutoCloseable {
         }
     }
 
-    private void onConnectionLost(TcpClient expectedClient) {
+    private void handleLoginAcknowledgment(LoginAckMessage acknowledgment) {
+        authenticatedStudentId =
+                acknowledgment.status() == LoginStatus.AUTHENTICATED
+                        ? acknowledgment.studentId()
+                        : null;
+    }
 
+    private void onConnectionLost(TcpClient expectedClient) {
         synchronized (lifecycleLock) {
-            if (expectedClient == null
-                    || tcpClient != expectedClient) {
+            if (expectedClient == null || tcpClient != expectedClient) {
                 return;
             }
 
@@ -314,6 +345,7 @@ public final class ClientNetworkRuntime implements AutoCloseable {
             heartbeatMonitor = null;
             dispatcher = null;
             tcpClient = null;
+            authenticatedStudentId = null;
 
             closeQuietly(monitor);
 
@@ -331,7 +363,6 @@ public final class ClientNetworkRuntime implements AutoCloseable {
                     "Server connection lost; waiting to reconnect...");
         }
     }
-
 
     /**
      * Authenticates a student over the established TCP session without sending
@@ -470,6 +501,7 @@ public final class ClientNetworkRuntime implements AutoCloseable {
 
             client = tcpClient;
             tcpClient = null;
+            authenticatedStudentId = null;
         }
         projectionFocusConsumer.accept(false);
 

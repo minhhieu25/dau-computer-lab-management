@@ -13,6 +13,7 @@ import java.util.Objects;
 public final class TcpClient implements AutoCloseable {
 
     private final Socket socket;
+    private final Object outputLock = new Object();
 
     private TcpClient(Socket socket) {
         this.socket = socket;
@@ -38,7 +39,7 @@ public final class TcpClient implements AutoCloseable {
     }
 
     public void send(ProtocolFrame frame) throws IOException {
-        synchronized (socket) {
+        synchronized (outputLock) {
             TcpFrameCodec.write(socket.getOutputStream(), frame);
         }
     }

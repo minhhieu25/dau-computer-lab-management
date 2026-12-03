@@ -2,6 +2,7 @@ package com.dau.labmanagement.server.network;
 
 import com.dau.labmanagement.server.model.service.LoginSessionRegistry;
 import com.dau.labmanagement.server.model.service.dashboard.MachineSessionRegistry;
+import com.dau.labmanagement.server.model.service.filedistribution.FileDistributionService;
 import com.dau.labmanagement.server.model.service.liveview.LiveViewService;
 import com.dau.labmanagement.server.network.tcp.ClassroomLockGateway;
 import com.dau.labmanagement.server.network.tcp.ClientConnectionRegistry;
@@ -28,10 +29,12 @@ public final class ServerNetworkRuntime implements AutoCloseable {
     private final Jdbi jdbi;
     private final ProjectionGateway projectionGateway;
     private final ClassroomLockGateway lockGateway;
-    private final ClientConnectionRegistry connectionRegistry =
-            new ClientConnectionRegistry();
     private final MachineSessionRegistry machineRegistry =
             new MachineSessionRegistry();
+    private final ClientConnectionRegistry clientConnections =
+            new ClientConnectionRegistry();
+    private final FileDistributionService fileDistributionService =
+            new FileDistributionService(machineRegistry, clientConnections);
 
     private TcpServer tcpServer;
     private HeartbeatReceiver heartbeatReceiver;
@@ -63,12 +66,16 @@ public final class ServerNetworkRuntime implements AutoCloseable {
         return machineRegistry;
     }
 
+    public FileDistributionService getFileDistributionService() {
+        return fileDistributionService;
+    }
+
     public LiveViewService getLiveViewService() {
         return liveViewService;
     }
 
     public ClientConnectionRegistry getConnectionRegistry() {
-        return connectionRegistry;
+        return clientConnections;
     }
 
     public void start() throws IOException {
@@ -79,9 +86,9 @@ public final class ServerNetworkRuntime implements AutoCloseable {
                         hello.clientId(),
                         hello.hostname(),
                         ipAddress,
-                        null));
+                        null),
+                clientConnections);
 
-        handler.setConnectionRegistry(connectionRegistry);
         handler.setProjectionGateway(projectionGateway);
         handler.setLockGateway(lockGateway);
 
@@ -90,7 +97,7 @@ public final class ServerNetworkRuntime implements AutoCloseable {
                     PortConstants.TCP_SERVER,
                     handler);
             liveViewService = new LiveViewService(
-                    connectionRegistry,
+                    clientConnections,
                     PortConstants.UDP_LIVE_VIEW);
             heartbeatReceiver = new HeartbeatReceiver(
                     jdbi,
@@ -121,6 +128,7 @@ public final class ServerNetworkRuntime implements AutoCloseable {
 
     @Override
     public void close() throws IOException {
+        IOException closeFailure = null;
         projectionGateway.close();
 
         if (liveViewService != null) {
@@ -133,9 +141,16 @@ public final class ServerNetworkRuntime implements AutoCloseable {
         if (heartbeatReceiver != null) {
             heartbeatReceiver.close();
         }
-
         if (tcpServer != null) {
-            tcpServer.close();
+            try {
+                tcpServer.close();
+            } catch (IOException exception) {
+                closeFailure = exception;
+            }
+        }
+        fileDistributionService.close();
+        if (closeFailure != null) {
+            throw closeFailure;
         }
     }
 }

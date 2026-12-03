@@ -136,7 +136,9 @@ public final class ServerApp extends Application {
                 networkRuntime == null
                         ? null : networkRuntime.getLockGateway(),
                 networkRuntime == null
-                        ? null : networkRuntime.getProjectionGateway());
+                        ? null : networkRuntime.getProjectionGateway(),
+                networkRuntime == null
+                        ? null : networkRuntime.getFileDistributionService());
     }
 
     private void logout() {

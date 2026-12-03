@@ -7,6 +7,7 @@ import com.dau.labmanagement.server.model.service.LoginService;
 import com.dau.labmanagement.server.model.service.LoginSession;
 import com.dau.labmanagement.server.model.service.AccountManagementService;
 import com.dau.labmanagement.server.model.service.dashboard.MachineSessionRegistry;
+import com.dau.labmanagement.server.model.service.filedistribution.FileDistributionService;
 import com.dau.labmanagement.server.network.tcp.ProjectionGateway;
 import com.dau.labmanagement.server.network.tcp.ClassroomLockGateway;
 import javafx.fxml.FXMLLoader;
@@ -75,7 +76,7 @@ public final class ServerNavigator {
      * @param onLogout callback invoked when the user logs out
      */
     public void showDashboard(LoginSession session, Runnable onLogout) {
-        showDashboard(session, onLogout, null, null, null);
+        showDashboard(session, onLogout, null, null, null, null, null);
     }
 
     /**
@@ -89,7 +90,22 @@ public final class ServerNavigator {
             LoginSession session,
             Runnable onLogout,
             MachineSessionRegistry machineRegistry) {
-        showDashboard(session, onLogout, machineRegistry, null, null);
+        showDashboard(session, onLogout, machineRegistry, null, null, null, null);
+    }
+
+    public void showDashboard(
+            LoginSession session,
+            Runnable onLogout,
+            MachineSessionRegistry machineRegistry,
+            FileDistributionService fileDistributionService) {
+        showDashboard(
+                session,
+                onLogout,
+                machineRegistry,
+                null,
+                null,
+                null,
+                fileDistributionService);
     }
 
     public void showDashboard(
@@ -104,7 +120,8 @@ public final class ServerNavigator {
                 machineRegistry,
                 null,
                 null,
-                projectionGateway);
+                projectionGateway,
+                null);
     }
 
     public void showDashboard(
@@ -119,6 +136,7 @@ public final class ServerNavigator {
                 machineRegistry,
                 accountManagementService,
                 lockGateway,
+                null,
                 null);
     }
 
@@ -129,10 +147,29 @@ public final class ServerNavigator {
             AccountManagementService accountManagementService,
             ClassroomLockGateway lockGateway,
             ProjectionGateway projectionGateway) {
+        showDashboard(
+                session,
+                onLogout,
+                machineRegistry,
+                accountManagementService,
+                lockGateway,
+                projectionGateway,
+                null);
+    }
+
+    public void showDashboard(
+            LoginSession session,
+            Runnable onLogout,
+            MachineSessionRegistry machineRegistry,
+            AccountManagementService accountManagementService,
+            ClassroomLockGateway lockGateway,
+            ProjectionGateway projectionGateway,
+            FileDistributionService fileDistributionService) {
         View<DashboardController> view = load(DASHBOARD_VIEW);
         view.controller().setLockGateway(lockGateway);
         view.controller().setOnLogout(Objects.requireNonNull(onLogout, "onLogout"));
         view.controller().setMachineRegistry(machineRegistry);
+        view.controller().setFileDistributionService(fileDistributionService);
         view.controller().setLiveViewService(liveViewService);
         view.controller().setProjectionGateway(projectionGateway);
         view.controller().setAccountManagementService(accountManagementService);

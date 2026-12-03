@@ -8,6 +8,7 @@ import com.dau.labmanagement.shared.protocol.classroom.LockCommandResult;
 import com.dau.labmanagement.shared.protocol.ProtocolFrame;
 import com.dau.labmanagement.shared.protocol.ProtocolVersion;
 import com.dau.labmanagement.shared.protocol.codec.TcpFrameCodec;
+import com.dau.labmanagement.shared.protocol.message.FileTransferResultMessage;
 import com.dau.labmanagement.shared.protocol.message.HelloAckMessage;
 import com.dau.labmanagement.shared.protocol.message.HelloMessage;
 import com.dau.labmanagement.shared.protocol.message.LoginAckMessage;
@@ -32,13 +33,6 @@ public final class ClientSessionHandler implements TcpConnectionHandler {
     private static final Logger LOG = LoggerFactory.getLogger(ClientSessionHandler.class);
     private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
 
-    private ClientConnectionRegistry connectionRegistry;
-
-    public void setConnectionRegistry(
-            ClientConnectionRegistry connectionRegistry) {
-        this.connectionRegistry = connectionRegistry;
-    }
-
     private final Jdbi jdbi;
     private final StudentIdentityService identityService;
     private final String serverId;
@@ -54,20 +48,30 @@ public final class ClientSessionHandler implements TcpConnectionHandler {
         this.lockGateway = lockGateway;
     }
     private final BiConsumer<HelloMessage, String> clientRegistrationObserver;
+    private final ClientConnectionRegistry clientConnections;
 
     public ClientSessionHandler(Jdbi jdbi, String serverId) {
-        this(jdbi, serverId, (hello, ipAddress) -> { });
+        this(jdbi, serverId, (hello, ipAddress) -> { }, new ClientConnectionRegistry());
     }
 
     public ClientSessionHandler(
             Jdbi jdbi,
             String serverId,
             BiConsumer<HelloMessage, String> clientRegistrationObserver) {
+        this(jdbi, serverId, clientRegistrationObserver, new ClientConnectionRegistry());
+    }
+
+    public ClientSessionHandler(
+            Jdbi jdbi,
+            String serverId,
+            BiConsumer<HelloMessage, String> clientRegistrationObserver,
+            ClientConnectionRegistry clientConnections) {
         this.jdbi = Objects.requireNonNull(jdbi, "jdbi");
         this.identityService = new StudentIdentityService(jdbi);
         this.serverId = Objects.requireNonNull(serverId, "serverId");
         this.clientRegistrationObserver = Objects.requireNonNull(
                 clientRegistrationObserver, "clientRegistrationObserver");
+        this.clientConnections = Objects.requireNonNull(clientConnections, "clientConnections");
     }
 
     @Override
@@ -87,117 +91,125 @@ public final class ClientSessionHandler implements TcpConnectionHandler {
                 hello.hostname(),
                 socket.getInetAddress().getHostAddress(),
                 null));
-        clientRegistrationObserver.accept(
-                hello, socket.getInetAddress().getHostAddress());
-
-        ClientConnectionRegistry.send(socket, new ProtocolFrame(
-                MessageType.HELLO_ACK,
-                ProtocolVersion.CURRENT,
-                OBJECT_MAPPER.valueToTree(
-                        new HelloAckMessage(serverId, ProtocolVersion.CURRENT))));
-        socket.setSoTimeout(0);
-
-        if (connectionRegistry != null) {
-            connectionRegistry.register(hello.clientId(), socket);
-        }
-
-        Long activeStudentSessionId = null;
-        StudentIdentityService.Challenge challenge = null;
+        ClientConnectionRegistry.ClientConnection connection =
+                clientConnections.register(clientId.toString(), socket);
         try {
-            if (projectionGateway != null) {
-                projectionGateway.register(hello.clientId(), socket);
-            }
-            if (lockGateway != null) {
-                lockGateway.register(clientId.toString(), socket);
-            }
+            clientRegistrationObserver.accept(
+                    hello, socket.getInetAddress().getHostAddress());
+            connection.writeFrame(new ProtocolFrame(
+                    MessageType.HELLO_ACK,
+                    ProtocolVersion.CURRENT,
+                    OBJECT_MAPPER.valueToTree(
+                            new HelloAckMessage(serverId, ProtocolVersion.CURRENT))));
+            socket.setSoTimeout(0);
 
-            ProtocolFrame frame;
-            while ((frame = TcpFrameCodec.read(socket.getInputStream())) != null) {
-                if (frame.version() != ProtocolVersion.CURRENT) {
-                    throw new IOException("Unsupported protocol version on connected session");
+            Long activeStudentSessionId = null;
+            StudentIdentityService.Challenge challenge = null;
+            try {
+                if (projectionGateway != null) {
+                    projectionGateway.register(hello.clientId(), socket);
                 }
-                if (frame.type() == MessageType.LOGIN) {
-                    LoginMessage login = TcpFrameCodec.payloadAs(frame, LoginMessage.class);
-                    LoginOutcome outcome = handleLogin(
-                            socket, login, challenge, machineId);
-                    challenge = outcome.challenge();
-                    if (outcome.studentSessionId() != null) {
-                        if (activeStudentSessionId != null) {
-                            closeStudentSession(activeStudentSessionId);
+                if (lockGateway != null) {
+                    lockGateway.register(clientId.toString(), socket);
+                }
+
+                ProtocolFrame frame;
+                while ((frame = TcpFrameCodec.read(socket.getInputStream())) != null) {
+                    if (frame.version() != ProtocolVersion.CURRENT) {
+                        throw new IOException(
+                                "Unsupported protocol version on connected session");
+                    }
+                    if (frame.type() == MessageType.LOGIN) {
+                        LoginMessage login =
+                                TcpFrameCodec.payloadAs(frame, LoginMessage.class);
+                        LoginOutcome outcome = handleLogin(
+                                connection, login, challenge, machineId);
+                        challenge = outcome.challenge();
+                        if (outcome.studentSessionId() != null) {
+                            if (activeStudentSessionId != null) {
+                                closeStudentSession(activeStudentSessionId);
+                            }
+                            activeStudentSessionId = outcome.studentSessionId();
                         }
-                        activeStudentSessionId = outcome.studentSessionId();
-                    }
-                } else if (frame.type() == MessageType.LOSS_REPORT
-                        && projectionGateway != null) {
-
-                    try {
-                        ProjectionLossReport report =
+                    } else if (frame.type() == MessageType.LOSS_REPORT
+                            && projectionGateway != null) {
+                        try {
+                            ProjectionLossReport report =
+                                    TcpFrameCodec.payloadAs(
+                                            frame, ProjectionLossReport.class);
+                            projectionGateway.acceptReport(
+                                    hello.clientId(), socket, report);
+                        } catch (IOException | IllegalArgumentException exception) {
+                            LOG.warn("Invalid projection loss report from {}", clientId);
+                        }
+                    } else if (frame.type() == MessageType.RESULT
+                            && frame.payload().has("transferId")
+                            && frame.payload().has("success")) {
+                        try {
+                            FileTransferResultMessage result =
+                                    TcpFrameCodec.payloadAs(
+                                            frame, FileTransferResultMessage.class);
+                            if (!connection.acceptResult(result)) {
+                                LOG.warn(
+                                        "Received unmatched file transfer result from Client {}",
+                                        clientId);
+                            }
+                        } catch (IOException | IllegalArgumentException exception) {
+                            LOG.warn("Invalid file transfer result from Client {}", clientId);
+                        }
+                    } else if (frame.type() == MessageType.RESULT
+                            && lockGateway != null
+                            && frame.payload().has("commandId")
+                            && frame.payload().has("sequence")
+                            && frame.payload().has("locked")
+                            && frame.payload().has("success")) {
+                        LockCommandResult result =
                                 TcpFrameCodec.payloadAs(
-                                        frame, ProjectionLossReport.class);
-
-                        projectionGateway.acceptReport(
-                                hello.clientId(), socket, report);
-
-                    } catch (IOException | IllegalArgumentException exception) {
-                        LOG.warn("Invalid projection loss report from {}", clientId);
+                                        frame, LockCommandResult.class);
+                        lockGateway.acceptResult(
+                                clientId.toString(), socket, result);
+                    } else {
+                        LOG.debug("Received {} from connected client {}", frame.type(), clientId);
                     }
-                } else if (frame.type() == MessageType.RESULT
-                        && lockGateway != null
-                        && frame.payload().has("commandId")
-                        && frame.payload().has("sequence")
-                        && frame.payload().has("locked")
-                        && frame.payload().has("success")) {
-
-                    LockCommandResult result =
-                            TcpFrameCodec.payloadAs(
-                                    frame, LockCommandResult.class);
-
-                    lockGateway.acceptResult(
-                            clientId.toString(), socket, result);
-
-                } else {
-                    LOG.debug("Received {} from connected client {}", frame.type(), clientId);
+                }
+            } finally {
+                if (projectionGateway != null) {
+                    projectionGateway.unregister(hello.clientId(), socket);
+                }
+                if (lockGateway != null) {
+                    lockGateway.unregister(clientId.toString(), socket);
+                }
+                if (challenge != null) {
+                    challenge.clear();
+                }
+                if (activeStudentSessionId != null) {
+                    closeStudentSession(activeStudentSessionId);
                 }
             }
         } finally {
-            if (connectionRegistry != null) {
-                connectionRegistry.unregister(hello.clientId(), socket);
-            }
-            if (projectionGateway != null) {
-                projectionGateway.unregister(hello.clientId(), socket);
-            }
-            if (lockGateway != null) {
-                lockGateway.unregister(clientId.toString(), socket);
-            }
-
-            if (challenge != null) {
-                challenge.clear();
-            }
-            if (activeStudentSessionId != null) {
-                closeStudentSession(activeStudentSessionId);
-            }
+            clientConnections.unregister(clientId.toString(), socket);
         }
     }
 
     private LoginOutcome handleLogin(
-            Socket socket, LoginMessage login,
+            ClientConnectionRegistry.ClientConnection connection, LoginMessage login,
             StudentIdentityService.Challenge previousChallenge, long machineId) throws IOException {
         String studentId = login.studentId() == null ? "" : login.studentId().trim();
         if (studentId.isBlank() || studentId.length() > 50) {
             clear(previousChallenge);
-            writeLoginAck(socket, rejected("Enter a valid student ID and password."));
+            writeLoginAck(connection, rejected("Enter a valid student ID and password."));
             return new LoginOutcome(null, null);
         }
 
         if (login.nonce() == null && login.proof() == null) {
             clear(previousChallenge);
             StudentIdentityService.Challenge challenge = identityService.beginLogin(studentId);
-            writeLoginAck(socket, challenge.acknowledgment());
+            writeLoginAck(connection, challenge.acknowledgment());
             return new LoginOutcome(challenge, null);
         }
         if (previousChallenge == null || login.nonce() == null || login.proof() == null) {
             clear(previousChallenge);
-            writeLoginAck(socket, rejected("The login request is invalid. Please try again."));
+            writeLoginAck(connection, rejected("The login request is invalid. Please try again."));
             return new LoginOutcome(null, null);
         }
 
@@ -206,7 +218,7 @@ public final class ClientSessionHandler implements TcpConnectionHandler {
             var identity = identityService.completeLogin(
                     challenge, studentId, login.nonce(), login.proof(), machineId);
             if (identity.isEmpty()) {
-                writeLoginAck(socket, rejected(
+                writeLoginAck(connection, rejected(
                         "Sai MSSV/mật khẩu hoặc tài khoản đã bị khóa."));
                 return new LoginOutcome(null, null);
             }
@@ -220,8 +232,13 @@ public final class ClientSessionHandler implements TcpConnectionHandler {
                     student.studentId(),
                     student.fullName(),
                     null);
+            clientConnections.authenticate(
+                    connection.clientId(),
+                    connection.socket(),
+                    student.studentSessionId(),
+                    student.studentId());
             try {
-                writeLoginAck(socket, acknowledgment);
+                writeLoginAck(connection, acknowledgment);
             } catch (IOException exception) {
                 closeStudentSession(student.studentSessionId());
                 throw exception;
@@ -243,8 +260,10 @@ public final class ClientSessionHandler implements TcpConnectionHandler {
         }
     }
 
-    private void writeLoginAck(Socket socket, LoginAckMessage acknowledgment) throws IOException {
-        ClientConnectionRegistry.send(socket, new ProtocolFrame(
+    private void writeLoginAck(
+            ClientConnectionRegistry.ClientConnection connection,
+            LoginAckMessage acknowledgment) throws IOException {
+        connection.writeFrame(new ProtocolFrame(
                 MessageType.LOGIN_ACK,
                 ProtocolVersion.CURRENT,
                 OBJECT_MAPPER.valueToTree(acknowledgment)));
@@ -272,6 +291,7 @@ public final class ClientSessionHandler implements TcpConnectionHandler {
     }
 
     private record LoginOutcome(
-            StudentIdentityService.Challenge challenge, Long studentSessionId) {
+            StudentIdentityService.Challenge challenge,
+            Long studentSessionId) {
     }
 }

@@ -3,6 +3,7 @@ package com.dau.labmanagement.server.controller;
 import com.dau.labmanagement.server.model.entity.UserRole;
 import com.dau.labmanagement.server.model.service.AccountManagementService;
 import com.dau.labmanagement.server.model.service.LoginSession;
+import com.dau.labmanagement.server.model.service.filedistribution.FileDistributionService;
 import com.dau.labmanagement.server.model.service.authorization.RolePermissionService;
 import com.dau.labmanagement.server.model.service.authorization.ServerFeature;
 import com.dau.labmanagement.server.model.service.dashboard.MachineSessionRegistry;
@@ -68,6 +69,7 @@ public final class DashboardController {
 
     private LoginSession session;
     private MachineSessionRegistry machineRegistry;
+    private FileDistributionService fileDistributionService;
     private ProjectionGateway projectionGateway;
 
     public void setProjectionGateway(ProjectionGateway gateway) {
@@ -109,6 +111,12 @@ public final class DashboardController {
     /** Supplies the live machine state used by the teacher dashboard. */
     public void setMachineRegistry(MachineSessionRegistry machineRegistry) {
         this.machineRegistry = machineRegistry;
+    }
+
+    /** Supplies the SC-010 transfer service used by the teacher dashboard. */
+    public void setFileDistributionService(
+            FileDistributionService fileDistributionService) {
+        this.fileDistributionService = fileDistributionService;
     }
 
     public void setAccountManagementService(AccountManagementService service) {
@@ -234,6 +242,11 @@ public final class DashboardController {
 
             case LIVE_VIEW -> showLiveView();
 
+            case FILE_DISTRIBUTION ->
+                    showFileDistribution(
+                            feature.getTitle(),
+                            feature.getDescription());
+
             case SCREEN_LOCK -> {
                 if (machineRegistry == null || lockGateway == null) {
                     showUnavailable(
@@ -322,6 +335,29 @@ public final class DashboardController {
         info.getStyleClass().add("body-text");
         info.setWrapText(true);
         Label note = new Label("Không thể tải trạng thái máy vì Server network runtime chưa khởi động.");
+        note.getStyleClass().add("muted");
+        note.setWrapText(true);
+        panel.getChildren().addAll(heading, info, note);
+        contentOutlet.getChildren().setAll(panel);
+    }
+
+    private void showFileDistribution(String title, String description) {
+        pageTitle.setText(title);
+        if (machineRegistry != null && fileDistributionService != null) {
+            contentOutlet.getChildren().setAll(
+                    new FileDistributionView(fileDistributionService));
+            return;
+        }
+
+        VBox panel = new VBox(14);
+        panel.getStyleClass().add("surface");
+        Label heading = new Label(title);
+        heading.getStyleClass().add("section-title");
+        Label info = new Label(description);
+        info.getStyleClass().add("body-text");
+        info.setWrapText(true);
+        Label note = new Label(
+                "Không thể phát tài liệu vì kết nối TCP hoặc trạng thái máy chưa sẵn sàng.");
         note.getStyleClass().add("muted");
         note.setWrapText(true);
         panel.getChildren().addAll(heading, info, note);

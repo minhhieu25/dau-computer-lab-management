@@ -33,6 +33,7 @@ public final class ClientMessageDispatcher implements AutoCloseable {
     private final ClientLockState lockState;
     private final ClientProjectionController projection;
     private final Consumer<ProtocolFrame> commandHandler;
+    private final Consumer<LoginAckMessage> loginAckHandler;
     private final Runnable disconnectHandler;
 
     private final ArrayBlockingQueue<LoginAckMessage> loginReplies =
@@ -47,11 +48,13 @@ public final class ClientMessageDispatcher implements AutoCloseable {
             ClientLockState lockState,
             ClientProjectionController projection,
             Consumer<ProtocolFrame> commandHandler,
+            Consumer<LoginAckMessage> loginAckHandler,
             Runnable disconnectHandler) {
         this.client = Objects.requireNonNull(client);
         this.lockState = Objects.requireNonNull(lockState);
         this.projection = Objects.requireNonNull(projection);
         this.commandHandler = Objects.requireNonNull(commandHandler);
+        this.loginAckHandler = Objects.requireNonNull(loginAckHandler);
         this.disconnectHandler = Objects.requireNonNull(disconnectHandler);
     }
 
@@ -84,6 +87,7 @@ public final class ClientMessageDispatcher implements AutoCloseable {
                         LoginAckMessage reply =
                                 TcpFrameCodec.payloadAs(
                                         frame, LoginAckMessage.class);
+                        loginAckHandler.accept(reply);
                         if (!loginReplies.offer(reply)) {
                             throw new IOException(
                                     "Login reply queue is full");
