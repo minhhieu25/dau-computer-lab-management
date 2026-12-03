@@ -20,8 +20,9 @@ import java.util.Objects;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Consumer;
 
-/** Single TCP reader for login, classroom lock, and projection messages. */
+/** Single TCP reader for login, classroom lock, projection, and other commands. */
 public final class ClientMessageDispatcher implements AutoCloseable {
 
     private static final Logger LOG =
@@ -31,12 +32,13 @@ public final class ClientMessageDispatcher implements AutoCloseable {
     private final TcpClient client;
     private final ClientLockState lockState;
     private final ClientProjectionController projection;
-    private final Runnable connectionLostHandler;
+    private final Consumer<ProtocolFrame> commandHandler;
+    private final Runnable disconnectHandler;
 
-    private final AtomicBoolean running = new AtomicBoolean();
-    private final AtomicBoolean closed = new AtomicBoolean();
     private final ArrayBlockingQueue<LoginAckMessage> loginReplies =
             new ArrayBlockingQueue<>(8);
+    private final AtomicBoolean running = new AtomicBoolean();
+    private final AtomicBoolean closed = new AtomicBoolean();
 
     private volatile Thread reader;
 
@@ -44,12 +46,13 @@ public final class ClientMessageDispatcher implements AutoCloseable {
             TcpClient client,
             ClientLockState lockState,
             ClientProjectionController projection,
-            Runnable connectionLostHandler) {
+            Consumer<ProtocolFrame> commandHandler,
+            Runnable disconnectHandler) {
         this.client = Objects.requireNonNull(client);
         this.lockState = Objects.requireNonNull(lockState);
         this.projection = Objects.requireNonNull(projection);
-        this.connectionLostHandler =
-                Objects.requireNonNull(connectionLostHandler);
+        this.commandHandler = Objects.requireNonNull(commandHandler);
+        this.disconnectHandler = Objects.requireNonNull(disconnectHandler);
     }
 
     public synchronized void start() {
@@ -57,7 +60,7 @@ public final class ClientMessageDispatcher implements AutoCloseable {
             throw new IllegalStateException("Dispatcher is closed");
         }
         if (!running.compareAndSet(false, true)) {
-            throw new IllegalStateException("Dispatcher already running");
+            throw new IllegalStateException("Dispatcher is already running");
         }
 
         reader = Thread.ofVirtual()
@@ -93,8 +96,7 @@ public final class ClientMessageDispatcher implements AutoCloseable {
                     case PROJ_STOP -> projection.stop(
                             TcpFrameCodec.payloadAs(
                                     frame, ProjectionStopMessage.class));
-                    default -> LOG.debug(
-                            "Ignoring message {}", frame.type());
+                    default -> commandHandler.accept(frame);
                 }
             }
         } catch (IOException | RuntimeException exception) {
@@ -103,10 +105,10 @@ public final class ClientMessageDispatcher implements AutoCloseable {
                         exception.getMessage());
             }
         } finally {
-            boolean notifyConnectionLost = running.getAndSet(false);
+            boolean notifyDisconnect = running.getAndSet(false);
             try {
-                if (notifyConnectionLost) {
-                    connectionLostHandler.run();
+                if (notifyDisconnect) {
+                    disconnectHandler.run();
                 }
             } finally {
                 close();

@@ -1,6 +1,7 @@
 package com.dau.labmanagement.client;
 
 import com.dau.labmanagement.client.controller.ClientShellController;
+import com.dau.labmanagement.client.controller.MonitoringWarning;
 import com.dau.labmanagement.client.controller.ProjectionFocusView;
 import com.dau.labmanagement.client.model.net.ClientNetworkRuntime;
 import javafx.application.Application;
@@ -24,7 +25,16 @@ public final class ClientApp extends Application {
                 ClientApp.class.getResource("/fxml/client-shell.fxml"));
         Parent root = loader.load();
         ClientShellController controller = loader.getController();
-        networkRuntime = new ClientNetworkRuntime(controller::setNetworkStatus);
+        networkRuntime = new ClientNetworkRuntime(
+                controller::setNetworkStatus);
+
+        MonitoringWarning monitoringWarning =
+                new MonitoringWarning();
+
+        networkRuntime.setMonitoringWarning(
+                monitoringWarning::show,
+                monitoringWarning::hide);
+
         controller.setLoginAction(networkRuntime::loginStudent);
 
         StackPane shell = new StackPane(root);

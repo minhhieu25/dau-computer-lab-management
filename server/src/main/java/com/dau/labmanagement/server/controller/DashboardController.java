@@ -27,6 +27,30 @@ import java.util.Objects;
  */
 public final class DashboardController {
 
+    private com.dau.labmanagement.server.model.service.liveview.LiveViewService liveViewService;
+
+    public void setLiveViewService(
+            com.dau.labmanagement.server.model.service.liveview.LiveViewService service) {
+        this.liveViewService = service;
+    }
+
+    private void showLiveView() {
+        if (session == null || session.role() != UserRole.TEACHER) {
+            return;
+        }
+
+        if (machineRegistry == null || liveViewService == null) {
+            contentOutlet.getChildren().setAll(
+                    new javafx.scene.control.Label(
+                            "Dịch vụ giám sát chưa sẵn sàng."));
+            return;
+        }
+
+        contentOutlet.getChildren().setAll(
+                new com.dau.labmanagement.server.view.LiveViewPage(
+                        machineRegistry, liveViewService));
+    }
+
     @FXML private Label identityLabel;
     @FXML private Label roleLabel;
     @FXML private Label navigationTitle;
@@ -98,6 +122,39 @@ public final class DashboardController {
 
     @FXML
     private void onLogout() {
+        if (session != null
+                && session.role() == UserRole.TEACHER
+                && liveViewService != null
+                && liveViewService.selectedClientId() != null) {
+
+            javafx.scene.control.ButtonType confirm =
+                    new javafx.scene.control.ButtonType(
+                            "Đăng xuất",
+                            javafx.scene.control.ButtonBar.ButtonData.OK_DONE);
+
+            javafx.scene.control.ButtonType cancel =
+                    new javafx.scene.control.ButtonType(
+                            "Hủy bỏ",
+                            javafx.scene.control.ButtonBar.ButtonData.CANCEL_CLOSE);
+
+            javafx.scene.control.Alert alert =
+                    new javafx.scene.control.Alert(
+                            javafx.scene.control.Alert.AlertType.CONFIRMATION);
+
+            alert.setTitle("Xác nhận đăng xuất");
+            alert.setHeaderText("Bạn đang giám sát màn hình sinh viên");
+            alert.setContentText(
+                    "Đăng xuất sẽ kết thúc phiên giám sát hiện tại.\n"
+                    + "Bạn có muốn tiếp tục không?");
+
+            alert.initOwner(logoutButton.getScene().getWindow());
+            alert.getButtonTypes().setAll(confirm, cancel);
+
+            if (alert.showAndWait().orElse(cancel) != confirm) {
+                return;
+            }
+        }
+
         if (session != null) {
             statusLabel.setText("Server · Đã đăng xuất");
         }
@@ -174,6 +231,8 @@ public final class DashboardController {
                     showTeacherDashboard(
                             feature.getTitle(),
                             feature.getDescription());
+
+            case LIVE_VIEW -> showLiveView();
 
             case SCREEN_LOCK -> {
                 if (machineRegistry == null || lockGateway == null) {

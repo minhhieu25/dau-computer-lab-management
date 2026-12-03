@@ -1,8 +1,13 @@
 package com.dau.labmanagement.client.model.net;
 
-import com.dau.labmanagement.shared.protocol.MessageType;
+import com.dau.labmanagement.client.model.liveview.ClientLiveViewController;
+import com.dau.labmanagement.client.model.classroom.ClientLockState;
 import com.dau.labmanagement.client.model.projection.ClientProjectionController;
+import com.dau.labmanagement.shared.protocol.MessageType;
 import com.dau.labmanagement.shared.protocol.projection.ProjectionLossReport;
+
+import java.util.concurrent.CompletableFuture;
+import java.util.function.Supplier;
 import com.dau.labmanagement.shared.protocol.PortConstants;
 import com.dau.labmanagement.shared.protocol.ProtocolFrame;
 import com.dau.labmanagement.shared.protocol.ProtocolVersion;
@@ -26,9 +31,8 @@ import java.util.Arrays;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.function.Consumer;
 import java.util.function.BiConsumer;
-import com.dau.labmanagement.client.model.classroom.ClientLockState;
+import java.util.function.Consumer;
 
 public final class ClientNetworkRuntime implements AutoCloseable {
 
@@ -70,6 +74,29 @@ public final class ClientNetworkRuntime implements AutoCloseable {
     private volatile TcpClient tcpClient;
     private volatile HeartbeatMonitor heartbeatMonitor;
     private volatile ClientMessageDispatcher dispatcher;
+
+    private final ClientLiveViewController liveViewController =
+            new ClientLiveViewController();
+
+    public void setMonitoringWarning(
+            Supplier<CompletableFuture<Void>> show,
+            Runnable hide) {
+
+        liveViewController.setWarningActions(show, hide);
+    }
+
+    private void handleServerCommand(
+            TcpClient source, ProtocolFrame frame) {
+
+        synchronized (lifecycleLock) {
+            if (!running.get() || tcpClient != source) {
+                return;
+            }
+
+            liveViewController.handle(
+                    frame, source.socket().getInetAddress());
+        }
+    }
 
     private volatile Consumer<Boolean> projectionFocusConsumer =
             active -> { };
@@ -222,6 +249,8 @@ public final class ClientNetworkRuntime implements AutoCloseable {
                                 establishedClient,
                                 connectionLockState,
                                 projection,
+                                frame -> handleServerCommand(
+                                        establishedClient, frame),
                                 () -> onConnectionLost(
                                         establishedClient));
 
@@ -293,6 +322,7 @@ public final class ClientNetworkRuntime implements AutoCloseable {
             }
 
             closeQuietly(expectedClient);
+            liveViewController.stop();
             projectionFocusConsumer.accept(false);
         }
 
@@ -336,8 +366,12 @@ public final class ClientNetworkRuntime implements AutoCloseable {
             }
 
             synchronized (client) {
-                if (client != tcpClient) {
-                    throw new IOException("Server connection changed; please retry login");
+                synchronized (lifecycleLock) {
+                    if (client != tcpClient
+                            || dispatcher != loginDispatcher) {
+                        throw new IOException(
+                                "Server connection changed; please retry login");
+                    }
                 }
                 client.send(new ProtocolFrame(
                         MessageType.LOGIN,
@@ -423,6 +457,8 @@ public final class ClientNetworkRuntime implements AutoCloseable {
         synchronized (lifecycleLock) {
             running.set(false);
 
+            liveViewController.stop();
+
             listener = beaconListener;
             beaconListener = null;
 
@@ -435,7 +471,6 @@ public final class ClientNetworkRuntime implements AutoCloseable {
             client = tcpClient;
             tcpClient = null;
         }
-
         projectionFocusConsumer.accept(false);
 
         if (listener != null) {
