@@ -3,7 +3,10 @@ package com.dau.labmanagement.server.network.tcp;
 import com.dau.labmanagement.server.model.dao.MachineDao;
 import com.dau.labmanagement.server.model.dao.StudentSessionDao;
 import com.dau.labmanagement.server.model.service.StudentIdentityService;
+import com.dau.labmanagement.server.network.tcp.ClassroomLockGateway;
+import com.dau.labmanagement.server.network.tcp.ProjectionGateway;
 import com.dau.labmanagement.shared.protocol.MessageType;
+import com.dau.labmanagement.shared.protocol.classroom.LockCommandResult;
 import com.dau.labmanagement.shared.protocol.ProtocolFrame;
 import com.dau.labmanagement.shared.protocol.ProtocolVersion;
 import com.dau.labmanagement.shared.protocol.codec.TcpFrameCodec;
@@ -38,6 +41,12 @@ public final class ClientSessionHandler implements TcpConnectionHandler {
 
     public void setProjectionGateway(ProjectionGateway gateway) {
         this.projectionGateway = gateway;
+    }
+
+    private ClassroomLockGateway lockGateway;
+
+    public void setLockGateway(ClassroomLockGateway lockGateway) {
+        this.lockGateway = lockGateway;
     }
     private final BiConsumer<HelloMessage, String> clientRegistrationObserver;
 
@@ -89,6 +98,9 @@ public final class ClientSessionHandler implements TcpConnectionHandler {
             if (projectionGateway != null) {
                 projectionGateway.register(hello.clientId(), socket);
             }
+            if (lockGateway != null) {
+                lockGateway.register(clientId.toString(), socket);
+            }
 
             ProtocolFrame frame;
             while ((frame = TcpFrameCodec.read(socket.getInputStream())) != null) {
@@ -120,6 +132,19 @@ public final class ClientSessionHandler implements TcpConnectionHandler {
                     } catch (IOException | IllegalArgumentException exception) {
                         LOG.warn("Invalid projection loss report from {}", clientId);
                     }
+                } else if (frame.type() == MessageType.RESULT
+                        && lockGateway != null
+                        && frame.payload().has("commandId")
+                        && frame.payload().has("sequence")
+                        && frame.payload().has("locked")
+                        && frame.payload().has("success")) {
+
+                    LockCommandResult result =
+                            TcpFrameCodec.payloadAs(
+                                    frame, LockCommandResult.class);
+
+                    lockGateway.acceptResult(
+                            clientId.toString(), socket, result);
 
                 } else {
                     LOG.debug("Received {} from connected client {}", frame.type(), clientId);
@@ -128,6 +153,9 @@ public final class ClientSessionHandler implements TcpConnectionHandler {
         } finally {
             if (projectionGateway != null) {
                 projectionGateway.unregister(hello.clientId(), socket);
+            }
+            if (lockGateway != null) {
+                lockGateway.unregister(clientId.toString(), socket);
             }
 
             if (challenge != null) {

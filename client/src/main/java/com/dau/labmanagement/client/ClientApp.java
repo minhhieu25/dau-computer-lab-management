@@ -8,6 +8,8 @@ import javafx.fxml.FXMLLoader;
 import javafx.scene.Parent;
 import javafx.scene.Scene;
 import javafx.stage.Stage;
+import javafx.scene.layout.StackPane;
+import com.dau.labmanagement.client.controller.ClassroomLockOverlay;
 
 import java.io.IOException;
 
@@ -25,8 +27,15 @@ public final class ClientApp extends Application {
         networkRuntime = new ClientNetworkRuntime(controller::setNetworkStatus);
         controller.setLoginAction(networkRuntime::loginStudent);
 
+        StackPane shell = new StackPane(root);
+
+        ClassroomLockOverlay lockOverlay =
+                new ClassroomLockOverlay(shell, root);
+
+        networkRuntime.setLockOverlay(lockOverlay::apply);
+
         ProjectionFocusView projection =
-                new ProjectionFocusView(stage, root);
+                new ProjectionFocusView(stage, shell);
 
         networkRuntime.setProjectionCallbacks(
                 projection::setActive,
@@ -39,7 +48,6 @@ public final class ClientApp extends Application {
         stage.setMinHeight(640);
         stage.setScene(scene);
         stage.show();
-
         networkRuntime.start();
     }
 

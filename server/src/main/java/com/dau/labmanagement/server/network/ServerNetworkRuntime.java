@@ -2,9 +2,10 @@ package com.dau.labmanagement.server.network;
 
 import com.dau.labmanagement.server.model.service.dashboard.MachineSessionRegistry;
 import com.dau.labmanagement.server.network.tcp.ClientSessionHandler;
+import com.dau.labmanagement.server.network.tcp.ClassroomLockGateway;
+import com.dau.labmanagement.server.model.service.LoginSessionRegistry;
 import com.dau.labmanagement.server.network.tcp.TcpServer;
 import com.dau.labmanagement.server.network.tcp.ProjectionGateway;
-import com.dau.labmanagement.server.model.service.LoginSessionRegistry;
 import com.dau.labmanagement.server.network.udp.BeaconBroadcaster;
 import com.dau.labmanagement.server.network.udp.HeartbeatReceiver;
 import com.dau.labmanagement.shared.protocol.PortConstants;
@@ -25,6 +26,8 @@ public final class ServerNetworkRuntime implements AutoCloseable {
     private final ProjectionGateway projectionGateway;
     private final MachineSessionRegistry machineRegistry = new MachineSessionRegistry();
 
+    private final ClassroomLockGateway lockGateway;
+
     private TcpServer tcpServer;
     private HeartbeatReceiver heartbeatReceiver;
     private BeaconBroadcaster beaconBroadcaster;
@@ -39,10 +42,15 @@ public final class ServerNetworkRuntime implements AutoCloseable {
     ) {
         this.jdbi = Objects.requireNonNull(jdbi, "jdbi");
         this.projectionGateway = new ProjectionGateway(loginSessions);
+        this.lockGateway = new ClassroomLockGateway(loginSessions);
     }
 
     public ProjectionGateway getProjectionGateway() {
         return projectionGateway;
+    }
+
+    public ClassroomLockGateway getLockGateway() {
+        return lockGateway;
     }
 
     public MachineSessionRegistry getMachineRegistry() {
@@ -60,6 +68,7 @@ public final class ServerNetworkRuntime implements AutoCloseable {
                         null));
 
         handler.setProjectionGateway(projectionGateway);
+        handler.setLockGateway(lockGateway);
 
         tcpServer = new TcpServer(
                 PortConstants.TCP_SERVER,

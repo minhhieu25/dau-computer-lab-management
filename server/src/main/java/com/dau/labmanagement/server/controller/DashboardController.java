@@ -1,16 +1,20 @@
 package com.dau.labmanagement.server.controller;
 
 import com.dau.labmanagement.server.model.entity.UserRole;
+import com.dau.labmanagement.server.model.service.AccountManagementService;
 import com.dau.labmanagement.server.model.service.LoginSession;
+import com.dau.labmanagement.server.model.service.authorization.RolePermissionService;
+import com.dau.labmanagement.server.model.service.authorization.ServerFeature;
 import com.dau.labmanagement.server.model.service.dashboard.MachineSessionRegistry;
 import com.dau.labmanagement.server.network.tcp.ProjectionGateway;
+import com.dau.labmanagement.server.network.tcp.ClassroomLockGateway;
 import javafx.fxml.FXML;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
 import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
 
-import java.util.LinkedHashMap;
+import java.util.EnumMap;
 import java.util.Map;
 import java.util.Objects;
 
@@ -32,6 +36,12 @@ public final class DashboardController {
     @FXML private StackPane contentOutlet;
     @FXML private Button logoutButton;
 
+    private final RolePermissionService permissions =
+            new RolePermissionService();
+
+    private final Map<ServerFeature, Button> navigationButtons =
+            new EnumMap<>(ServerFeature.class);
+
     private LoginSession session;
     private MachineSessionRegistry machineRegistry;
     private ProjectionGateway projectionGateway;
@@ -39,11 +49,25 @@ public final class DashboardController {
     public void setProjectionGateway(ProjectionGateway gateway) {
         this.projectionGateway = gateway;
     }
+    private ClassroomLockGateway lockGateway;
+    private AccountManagementService accountManagementService;
+
+    public void setLockGateway(ClassroomLockGateway lockGateway) {
+        this.lockGateway = lockGateway;
+    }
+
     private Runnable onLogout = () -> { };
 
     /** Applies the authenticated session and builds the role-scoped navigation. */
     public void setSession(LoginSession session) {
-        this.session = Objects.requireNonNull(session, "session");
+        Objects.requireNonNull(session, "session");
+
+        if (permissions.allowedFeaturesForSession(session).isEmpty()) {
+            throw new SecurityException(
+                    "Account has no Server dashboard permissions");
+        }
+
+        this.session = session;
         identityLabel.setText(session.fullName() + " · " + session.roleLabel());
         roleLabel.setText("Vai trò: " + session.roleLabel() + " (" + session.username() + ")");
         statusLabel.setText("Server · Đang đăng nhập: " + session.username());
@@ -63,6 +87,10 @@ public final class DashboardController {
         this.machineRegistry = machineRegistry;
     }
 
+    public void setAccountManagementService(AccountManagementService service) {
+        this.accountManagementService = service;
+    }
+
     /** Returns the active session, or null before {@link #setSession(LoginSession)}. */
     public LoginSession getSession() {
         return session;
@@ -73,56 +101,104 @@ public final class DashboardController {
         if (session != null) {
             statusLabel.setText("Server · Đã đăng xuất");
         }
+        session = null;
+        navigationButtons.clear();
+        navigation.getChildren().clear();
+        contentOutlet.getChildren().clear();
+
         onLogout.run();
     }
 
     private void renderNavigation() {
         navigation.getChildren().clear();
-        Map<String, String> pages = session.role() == UserRole.ADMIN ? adminPages() : teacherPages();
-        pages.forEach((title, description) -> {
-            Button button = new Button(title);
+        navigationButtons.clear();
+
+        for (ServerFeature feature :
+                permissions.allowedFeaturesForSession(session)) {
+
+            Button button = new Button(feature.getTitle());
+
             button.getStyleClass().add("nav-button");
             button.setMaxWidth(Double.MAX_VALUE);
-            button.setOnAction(event -> {
-                navigation.getChildren().forEach(node -> node.getStyleClass().remove("nav-active"));
-                button.getStyleClass().add("nav-active");
-                if (session.role() == UserRole.TEACHER
-                        && "Dashboard phòng máy".equals(title)) {
-                    showTeacherDashboard(title, description);
 
-                } else if (session.role() == UserRole.TEACHER
-                        && "Trình chiếu bài giảng".equals(title)) {
+            button.setOnAction(event -> navigateTo(feature));
 
-                    showProjection(title, description);
-
-                } else {
-                    showPlaceholder(title, description);
-                }
-            });
+            navigationButtons.put(feature, button);
             navigation.getChildren().add(button);
-        });
+        }
+
         if (!navigation.getChildren().isEmpty()) {
             ((Button) navigation.getChildren().get(0)).fire();
         }
     }
 
-    private Map<String, String> teacherPages() {
-        Map<String, String> pages = new LinkedHashMap<>();
-        pages.put("Dashboard phòng máy", "Lưới máy kèm trạng thái kết nối, RTT và mất gói.");
-        pages.put("Giám sát màn hình", "Xem màn hình của máy sinh viên được chọn.");
-        pages.put("Khóa / Mở khóa", "Khóa hoặc mở khóa máy sinh viên.");
-        pages.put("Trình chiếu bài giảng", "Phát bài giảng tới các máy sinh viên.");
-        pages.put("Gửi tài liệu", "Gửi tài liệu vào thư mục DeBai của sinh viên.");
-        pages.put("Bản ghi của tôi", "Các bản ghi do chính giảng viên này tạo.");
-        return pages;
-    }
+    /**
+     * All dashboard navigation passes through the role policy.
+     */
+    public void navigateTo(ServerFeature feature) {
+        permissions.requirePermission(session, feature);
 
-    private Map<String, String> adminPages() {
-        Map<String, String> pages = new LinkedHashMap<>();
-        pages.put("Tổng quan quản trị", "Tổng quan hệ thống và các lối tắt quản trị.");
-        pages.put("Quản lý tài khoản", "Tạo, khóa/mở khóa, đặt lại mật khẩu và xóa tài khoản.");
-        pages.put("Quản lý bản ghi", "Xem, xóa bản ghi và cấu hình thời hạn lưu.");
-        return pages;
+        navigationButtons.values().forEach(
+                button -> button.getStyleClass()
+                        .remove("nav-active"));
+
+        Button selected = navigationButtons.get(feature);
+
+        if (selected != null) {
+            selected.getStyleClass().add("nav-active");
+        }
+
+        pageTitle.setText(feature.getTitle());
+
+        switch (feature) {
+            case ADMIN_DASHBOARD ->
+                    contentOutlet.getChildren().setAll(
+                            new AdminDashboardView(
+                                    session,
+                                    permissions,
+                                    this::navigateTo));
+
+            case ACCOUNT_MANAGEMENT -> {
+                if (accountManagementService == null) {
+                    showUnavailable(
+                            feature.getTitle(),
+                            "Không có dịch vụ quản lý tài khoản. "
+                                    + "Hãy kiểm tra kết nối cơ sở dữ liệu.");
+                } else {
+                    contentOutlet.getChildren().setAll(
+                            new AccountManagementView(session, accountManagementService));
+                }
+            }
+
+            case TEACHER_DASHBOARD ->
+                    showTeacherDashboard(
+                            feature.getTitle(),
+                            feature.getDescription());
+
+            case SCREEN_LOCK -> {
+                if (machineRegistry == null || lockGateway == null) {
+                    showUnavailable(
+                            feature.getTitle(),
+                            "Không thể tải chức năng khóa/mở khóa vì Server network runtime chưa khởi động.");
+                } else {
+                    contentOutlet.getChildren().setAll(
+                            new ClassroomLockView(
+                                    machineRegistry,
+                                    lockGateway,
+                                    session));
+                }
+            }
+
+            case LECTURE_BROADCAST ->
+                    showProjection(
+                            feature.getTitle(),
+                            feature.getDescription());
+
+            default ->
+                    showPlaceholder(
+                            feature.getTitle(),
+                            feature.getDescription());
+        }
     }
 
     private void showProjection(String title, String description) {
@@ -155,6 +231,19 @@ public final class DashboardController {
         note.getStyleClass().add("muted");
         note.setWrapText(true);
         panel.getChildren().addAll(heading, info, note);
+        contentOutlet.getChildren().setAll(panel);
+    }
+
+    private void showUnavailable(String title, String message) {
+        VBox panel = new VBox(14);
+        panel.getStyleClass().add("surface");
+        panel.setMaxWidth(Double.MAX_VALUE);
+        Label heading = new Label(title);
+        heading.getStyleClass().add("section-title");
+        Label note = new Label(message);
+        note.getStyleClass().add("login-error");
+        note.setWrapText(true);
+        panel.getChildren().addAll(heading, note);
         contentOutlet.getChildren().setAll(panel);
     }
 
