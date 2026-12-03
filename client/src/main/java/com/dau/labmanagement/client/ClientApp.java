@@ -25,8 +25,9 @@ public final class ClientApp extends Application {
                 ClientApp.class.getResource("/fxml/client-shell.fxml"));
         Parent root = loader.load();
         ClientShellController controller = loader.getController();
-        networkRuntime = new ClientNetworkRuntime(
-                controller::setNetworkStatus);
+        networkRuntime = new ClientNetworkRuntime(controller::setNetworkStatus);
+        controller.setLoginAction(networkRuntime::loginStudent);
+        controller.setSubmissionAction(networkRuntime::submitNopBai);
 
         MonitoringWarning monitoringWarning =
                 new MonitoringWarning();
@@ -34,8 +35,6 @@ public final class ClientApp extends Application {
         networkRuntime.setMonitoringWarning(
                 monitoringWarning::show,
                 monitoringWarning::hide);
-
-        controller.setLoginAction(networkRuntime::loginStudent);
 
         StackPane shell = new StackPane(root);
 

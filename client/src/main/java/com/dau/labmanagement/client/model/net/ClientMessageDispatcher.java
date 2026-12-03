@@ -38,6 +38,8 @@ public final class ClientMessageDispatcher implements AutoCloseable {
 
     private final ArrayBlockingQueue<LoginAckMessage> loginReplies =
             new ArrayBlockingQueue<>(8);
+    private final ArrayBlockingQueue<ProtocolFrame> submissionReplies =
+            new ArrayBlockingQueue<>(8);
     private final AtomicBoolean running = new AtomicBoolean();
     private final AtomicBoolean closed = new AtomicBoolean();
 
@@ -100,6 +102,18 @@ public final class ClientMessageDispatcher implements AutoCloseable {
                     case PROJ_STOP -> projection.stop(
                             TcpFrameCodec.payloadAs(
                                     frame, ProjectionStopMessage.class));
+                    case RESULT -> {
+                        if (frame.payload().has("success")
+                                && !frame.payload().has("transferId")
+                                && !frame.payload().has("commandId")) {
+                            if (!submissionReplies.offer(frame)) {
+                                throw new IOException(
+                                        "Submission reply queue is full");
+                            }
+                        } else {
+                            commandHandler.accept(frame);
+                        }
+                    }
                     default -> commandHandler.accept(frame);
                 }
             }
@@ -163,6 +177,34 @@ public final class ClientMessageDispatcher implements AutoCloseable {
         }
     }
 
+    public void awaitSubmissionResult() throws IOException {
+        long deadline = System.nanoTime()
+                + TimeUnit.SECONDS.toNanos(30);
+
+        try {
+            while (running.get()
+                    && System.nanoTime() < deadline) {
+                ProtocolFrame reply = submissionReplies.poll(
+                        200, TimeUnit.MILLISECONDS);
+                if (reply != null) {
+                    if (!reply.payload().path("success").asBoolean(false)) {
+                        String message = reply.payload().path("message").asText();
+                        throw new IOException(message.isBlank()
+                                ? "Server did not confirm file receipt"
+                                : message);
+                    }
+                    return;
+                }
+            }
+            throw new IOException(
+                    "Submission response timed out or connection was lost");
+        } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
+            throw new IOException(
+                    "Submission response interrupted", exception);
+        }
+    }
+
     @Override
     public synchronized void close() {
         running.set(false);
@@ -171,6 +213,7 @@ public final class ClientMessageDispatcher implements AutoCloseable {
         }
 
         loginReplies.clear();
+        submissionReplies.clear();
         try {
             client.close();
         } catch (IOException exception) {

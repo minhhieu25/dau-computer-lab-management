@@ -3,6 +3,7 @@ package com.dau.labmanagement.server.controller;
 import com.dau.labmanagement.server.model.entity.UserRole;
 import com.dau.labmanagement.server.model.service.AccountManagementService;
 import com.dau.labmanagement.server.model.service.LoginSession;
+import com.dau.labmanagement.server.model.service.SubmissionService;
 import com.dau.labmanagement.server.model.service.filedistribution.FileDistributionService;
 import com.dau.labmanagement.server.model.service.authorization.RolePermissionService;
 import com.dau.labmanagement.server.model.service.authorization.ServerFeature;
@@ -77,13 +78,13 @@ public final class DashboardController {
     }
     private ClassroomLockGateway lockGateway;
     private AccountManagementService accountManagementService;
+    private SubmissionService submissionService;
 
     public void setLockGateway(ClassroomLockGateway lockGateway) {
         this.lockGateway = lockGateway;
     }
 
     private Runnable onLogout = () -> { };
-
     /** Applies the authenticated session and builds the role-scoped navigation. */
     public void setSession(LoginSession session) {
         Objects.requireNonNull(session, "session");
@@ -111,6 +112,10 @@ public final class DashboardController {
     /** Supplies the live machine state used by the teacher dashboard. */
     public void setMachineRegistry(MachineSessionRegistry machineRegistry) {
         this.machineRegistry = machineRegistry;
+    }
+
+    public void setSubmissionService(SubmissionService service) {
+        this.submissionService = service;
     }
 
     /** Supplies the SC-010 transfer service used by the teacher dashboard. */
@@ -185,7 +190,6 @@ public final class DashboardController {
 
             button.getStyleClass().add("nav-button");
             button.setMaxWidth(Double.MAX_VALUE);
-
             button.setOnAction(event -> navigateTo(feature));
 
             navigationButtons.put(feature, button);
@@ -246,6 +250,20 @@ public final class DashboardController {
                     showFileDistribution(
                             feature.getTitle(),
                             feature.getDescription());
+
+            case SUBMISSION_COLLECTION -> {
+                if (machineRegistry == null || submissionService == null) {
+                    showUnavailable(
+                            feature.getTitle(),
+                            "Không thể tải chức năng thu bài vì Server hoặc cơ sở dữ liệu chưa sẵn sàng.");
+                } else {
+                    contentOutlet.getChildren().setAll(
+                            new SubmissionManagementView(
+                                    session,
+                                    machineRegistry,
+                                    submissionService));
+                }
+            }
 
             case SCREEN_LOCK -> {
                 if (machineRegistry == null || lockGateway == null) {

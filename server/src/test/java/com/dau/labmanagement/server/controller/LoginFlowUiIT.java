@@ -67,7 +67,7 @@ class LoginFlowUiIT {
             assertEquals("Nguyễn Văn Giảng · Giảng viên", window.text("#identityLabel"));
             assertEquals(List.of(
                             "Dashboard phòng máy", "Giám sát màn hình", "Khóa / Mở khóa",
-                            "Trình chiếu bài giảng", "Gửi tài liệu", "Bản ghi của tôi"),
+                            "Trình chiếu bài giảng", "Gửi tài liệu", "Thu bài", "Bản ghi của tôi"),
                     window.navigationEntries());
             assertTrue(window.stageTitle().contains("Giảng viên"));
             assertEquals(1, sessions.activeCount(), "one Server session must be open");

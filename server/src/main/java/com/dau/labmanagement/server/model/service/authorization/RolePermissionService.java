@@ -26,6 +26,7 @@ public final class RolePermissionService {
             ServerFeature.SCREEN_LOCK,
             ServerFeature.LECTURE_BROADCAST,
             ServerFeature.FILE_DISTRIBUTION,
+            ServerFeature.SUBMISSION_COLLECTION,
             ServerFeature.PERSONAL_RECORDINGS
     );
 

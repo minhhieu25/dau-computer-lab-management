@@ -2,6 +2,7 @@ package com.dau.labmanagement.server.model.dao;
 
 import com.dau.labmanagement.server.model.entity.StudentSessionRow;
 import org.jdbi.v3.sqlobject.customizer.Bind;
+import org.jdbi.v3.sqlobject.config.RegisterConstructorMapper;
 import org.jdbi.v3.sqlobject.statement.SqlQuery;
 import org.jdbi.v3.sqlobject.statement.SqlUpdate;
 
@@ -12,6 +13,7 @@ import java.util.Optional;
 /**
  * DAO for the {@code student_session} table — one student logged in on one machine.
  */
+@RegisterConstructorMapper(StudentSessionRow.class)
 public interface StudentSessionDao {
 
     @SqlQuery("""

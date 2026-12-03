@@ -37,6 +37,10 @@ public enum ServerFeature {
             "Gửi tài liệu",
             "Gửi tài liệu vào thư mục DeBai của sinh viên."),
 
+    SUBMISSION_COLLECTION(
+            "Thu bài",
+            "Tạo đợt thu, chọn máy và theo dõi trạng thái nộp bài."),
+
     PERSONAL_RECORDINGS(
             "Bản ghi của tôi",
             "Các bản ghi do chính giảng viên này tạo.");

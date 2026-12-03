@@ -26,4 +26,7 @@ public interface SubmissionFileDao {
             WHERE submission_id = :submissionId
             ORDER BY submission_file_id""")
     List<SubmissionFileRow> findBySubmission(@Bind("submissionId") long submissionId);
+
+    @SqlQuery("SELECT COALESCE(sum(file_size_bytes), 0) FROM submission_file WHERE submission_id = :submissionId")
+    long totalBytes(@Bind("submissionId") long submissionId);
 }
