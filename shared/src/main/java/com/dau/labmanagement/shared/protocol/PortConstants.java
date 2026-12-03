@@ -20,6 +20,9 @@ public final class PortConstants {
     /** UDP port for the multicast projection stream. */
     public static final int UDP_MULTICAST = 50020;
 
+    /** UDP unicast screen monitoring stream (SC-008). */
+    public static final int UDP_LIVE_VIEW = 50021;
+
     private PortConstants() {
         // Utility class, no instances.
     }
