@@ -47,7 +47,7 @@ public final class ServerApp extends Application {
         loginService = bootstrapDatabase();
 
         if (jdbi != null) {
-            networkRuntime = new ServerNetworkRuntime(jdbi);
+            networkRuntime = new ServerNetworkRuntime(jdbi, loginSessions);
             try {
                 networkRuntime.start();
             } catch (IOException | RuntimeException exception) {
@@ -125,7 +125,8 @@ public final class ServerApp extends Application {
                 session,
                 this::logout,
                 networkRuntime == null ? null : networkRuntime.getMachineRegistry(),
-                jdbi == null ? null : new AccountManagementService(jdbi));
+                jdbi == null ? null : new AccountManagementService(jdbi),
+                networkRuntime == null ? null : networkRuntime.getLockGateway());
     }
 
     private void logout() {

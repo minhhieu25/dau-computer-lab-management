@@ -38,7 +38,9 @@ public final class TcpClient implements AutoCloseable {
     }
 
     public void send(ProtocolFrame frame) throws IOException {
-        TcpFrameCodec.write(socket.getOutputStream(), frame);
+        synchronized (socket) {
+            TcpFrameCodec.write(socket.getOutputStream(), frame);
+        }
     }
 
     public ProtocolFrame receive() throws IOException {

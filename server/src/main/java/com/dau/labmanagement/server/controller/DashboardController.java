@@ -1,11 +1,12 @@
 package com.dau.labmanagement.server.controller;
 
 import com.dau.labmanagement.server.model.entity.UserRole;
-import com.dau.labmanagement.server.model.service.LoginSession;
 import com.dau.labmanagement.server.model.service.AccountManagementService;
+import com.dau.labmanagement.server.model.service.LoginSession;
 import com.dau.labmanagement.server.model.service.authorization.RolePermissionService;
 import com.dau.labmanagement.server.model.service.authorization.ServerFeature;
 import com.dau.labmanagement.server.model.service.dashboard.MachineSessionRegistry;
+import com.dau.labmanagement.server.network.tcp.ClassroomLockGateway;
 import javafx.fxml.FXML;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
@@ -42,7 +43,13 @@ public final class DashboardController {
 
     private LoginSession session;
     private MachineSessionRegistry machineRegistry;
+    private ClassroomLockGateway lockGateway;
     private AccountManagementService accountManagementService;
+
+    public void setLockGateway(ClassroomLockGateway lockGateway) {
+        this.lockGateway = lockGateway;
+    }
+
     private Runnable onLogout = () -> { };
 
     /** Applies the authenticated session and builds the role-scoped navigation. */
@@ -161,6 +168,20 @@ public final class DashboardController {
                     showTeacherDashboard(
                             feature.getTitle(),
                             feature.getDescription());
+
+            case SCREEN_LOCK -> {
+                if (machineRegistry == null || lockGateway == null) {
+                    showUnavailable(
+                            feature.getTitle(),
+                            "Không thể tải chức năng khóa/mở khóa vì Server network runtime chưa khởi động.");
+                } else {
+                    contentOutlet.getChildren().setAll(
+                            new ClassroomLockView(
+                                    machineRegistry,
+                                    lockGateway,
+                                    session));
+                }
+            }
 
             default ->
                     showPlaceholder(

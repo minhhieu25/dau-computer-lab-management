@@ -3,10 +3,12 @@ package com.dau.labmanagement.server.controller;
 import com.dau.labmanagement.server.model.entity.UserRole;
 import com.dau.labmanagement.server.model.service.AccountManagementService;
 import com.dau.labmanagement.server.model.service.LoginSession;
+import com.dau.labmanagement.server.model.service.LoginSessionRegistry;
 import com.dau.labmanagement.server.model.service.dashboard.MachineSessionRegistry;
 import com.dau.labmanagement.server.testsupport.FxTestSupport;
 import com.dau.labmanagement.server.testsupport.LoginTestDatabase;
 import com.dau.labmanagement.server.model.service.authorization.ServerFeature;
+import com.dau.labmanagement.server.network.tcp.ClassroomLockGateway;
 import javafx.application.Platform;
 import javafx.fxml.FXMLLoader;
 import javafx.scene.Parent;
@@ -96,6 +98,23 @@ class DashboardControllerTest {
             assertTrue(FxTestSupport.call(() ->
                     shell.contentOutlet().getChildren().get(0) instanceof AccountManagementView));
         }
+    }
+
+    @Test
+    void teacherCanOpenLockControlsWhenRuntimeIsAvailable() throws Exception {
+        Shell shell = loadShell(
+                session(UserRole.TEACHER, "Giảng viên Một"),
+                new MachineSessionRegistry());
+        ClassroomLockGateway gateway =
+                new ClassroomLockGateway(new LoginSessionRegistry());
+
+        FxTestSupport.run(() -> {
+            shell.controller().setLockGateway(gateway);
+            shell.controller().navigateTo(ServerFeature.SCREEN_LOCK);
+        });
+
+        assertTrue(FxTestSupport.call(() ->
+                shell.contentOutlet().getChildren().get(0) instanceof ClassroomLockView));
     }
 
     @Test
