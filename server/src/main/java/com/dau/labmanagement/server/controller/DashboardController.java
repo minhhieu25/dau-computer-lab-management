@@ -2,6 +2,7 @@ package com.dau.labmanagement.server.controller;
 
 import com.dau.labmanagement.server.model.entity.UserRole;
 import com.dau.labmanagement.server.model.service.LoginSession;
+import com.dau.labmanagement.server.model.service.AccountManagementService;
 import com.dau.labmanagement.server.model.service.authorization.RolePermissionService;
 import com.dau.labmanagement.server.model.service.authorization.ServerFeature;
 import com.dau.labmanagement.server.model.service.dashboard.MachineSessionRegistry;
@@ -41,6 +42,7 @@ public final class DashboardController {
 
     private LoginSession session;
     private MachineSessionRegistry machineRegistry;
+    private AccountManagementService accountManagementService;
     private Runnable onLogout = () -> { };
 
     /** Applies the authenticated session and builds the role-scoped navigation. */
@@ -70,6 +72,10 @@ public final class DashboardController {
     /** Supplies the live machine state used by the teacher dashboard. */
     public void setMachineRegistry(MachineSessionRegistry machineRegistry) {
         this.machineRegistry = machineRegistry;
+    }
+
+    public void setAccountManagementService(AccountManagementService service) {
+        this.accountManagementService = service;
     }
 
     /** Returns the active session, or null before {@link #setSession(LoginSession)}. */
@@ -139,6 +145,18 @@ public final class DashboardController {
                                     permissions,
                                     this::navigateTo));
 
+            case ACCOUNT_MANAGEMENT -> {
+                if (accountManagementService == null) {
+                    showUnavailable(
+                            feature.getTitle(),
+                            "Không có dịch vụ quản lý tài khoản. "
+                                    + "Hãy kiểm tra kết nối cơ sở dữ liệu.");
+                } else {
+                    contentOutlet.getChildren().setAll(
+                            new AccountManagementView(session, accountManagementService));
+                }
+            }
+
             case TEACHER_DASHBOARD ->
                     showTeacherDashboard(
                             feature.getTitle(),
@@ -165,6 +183,19 @@ public final class DashboardController {
         note.getStyleClass().add("muted");
         note.setWrapText(true);
         panel.getChildren().addAll(heading, info, note);
+        contentOutlet.getChildren().setAll(panel);
+    }
+
+    private void showUnavailable(String title, String message) {
+        VBox panel = new VBox(14);
+        panel.getStyleClass().add("surface");
+        panel.setMaxWidth(Double.MAX_VALUE);
+        Label heading = new Label(title);
+        heading.getStyleClass().add("section-title");
+        Label note = new Label(message);
+        note.getStyleClass().add("login-error");
+        note.setWrapText(true);
+        panel.getChildren().addAll(heading, note);
         contentOutlet.getChildren().setAll(panel);
     }
 
