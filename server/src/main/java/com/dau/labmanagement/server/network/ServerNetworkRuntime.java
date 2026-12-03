@@ -1,9 +1,12 @@
 package com.dau.labmanagement.server.network;
 
+import com.dau.labmanagement.server.model.service.LoginSessionRegistry;
 import com.dau.labmanagement.server.model.service.dashboard.MachineSessionRegistry;
-import com.dau.labmanagement.server.network.tcp.ClientSessionHandler;
-import com.dau.labmanagement.server.network.tcp.ClientConnectionRegistry;
 import com.dau.labmanagement.server.model.service.liveview.LiveViewService;
+import com.dau.labmanagement.server.network.tcp.ClassroomLockGateway;
+import com.dau.labmanagement.server.network.tcp.ClientConnectionRegistry;
+import com.dau.labmanagement.server.network.tcp.ClientSessionHandler;
+import com.dau.labmanagement.server.network.tcp.ProjectionGateway;
 import com.dau.labmanagement.server.network.tcp.TcpServer;
 import com.dau.labmanagement.server.network.udp.BeaconBroadcaster;
 import com.dau.labmanagement.server.network.udp.HeartbeatReceiver;
@@ -18,16 +21,47 @@ import java.util.UUID;
 
 public final class ServerNetworkRuntime implements AutoCloseable {
 
-    private static final Logger LOG = LoggerFactory.getLogger(ServerNetworkRuntime.class);
+    private static final Logger LOG =
+            LoggerFactory.getLogger(ServerNetworkRuntime.class);
 
     private final String serverId = UUID.randomUUID().toString();
     private final Jdbi jdbi;
-    private final MachineSessionRegistry machineRegistry = new MachineSessionRegistry();
-
+    private final ProjectionGateway projectionGateway;
+    private final ClassroomLockGateway lockGateway;
     private final ClientConnectionRegistry connectionRegistry =
             new ClientConnectionRegistry();
+    private final MachineSessionRegistry machineRegistry =
+            new MachineSessionRegistry();
 
+    private TcpServer tcpServer;
+    private HeartbeatReceiver heartbeatReceiver;
+    private BeaconBroadcaster beaconBroadcaster;
     private LiveViewService liveViewService;
+
+    public ServerNetworkRuntime(Jdbi jdbi) {
+        this(jdbi, new LoginSessionRegistry());
+    }
+
+    public ServerNetworkRuntime(
+            Jdbi jdbi,
+            LoginSessionRegistry loginSessions) {
+        this.jdbi = Objects.requireNonNull(jdbi, "jdbi");
+        Objects.requireNonNull(loginSessions, "loginSessions");
+        projectionGateway = new ProjectionGateway(loginSessions);
+        lockGateway = new ClassroomLockGateway(loginSessions);
+    }
+
+    public ProjectionGateway getProjectionGateway() {
+        return projectionGateway;
+    }
+
+    public ClassroomLockGateway getLockGateway() {
+        return lockGateway;
+    }
+
+    public MachineSessionRegistry getMachineRegistry() {
+        return machineRegistry;
+    }
 
     public LiveViewService getLiveViewService() {
         return liveViewService;
@@ -35,18 +69,6 @@ public final class ServerNetworkRuntime implements AutoCloseable {
 
     public ClientConnectionRegistry getConnectionRegistry() {
         return connectionRegistry;
-    }
-
-    private TcpServer tcpServer;
-    private HeartbeatReceiver heartbeatReceiver;
-    private BeaconBroadcaster beaconBroadcaster;
-
-    public ServerNetworkRuntime(Jdbi jdbi) {
-        this.jdbi = Objects.requireNonNull(jdbi, "jdbi");
-    }
-
-    public MachineSessionRegistry getMachineRegistry() {
-        return machineRegistry;
     }
 
     public void start() throws IOException {
@@ -60,15 +82,16 @@ public final class ServerNetworkRuntime implements AutoCloseable {
                         null));
 
         handler.setConnectionRegistry(connectionRegistry);
+        handler.setProjectionGateway(projectionGateway);
+        handler.setLockGateway(lockGateway);
 
         try {
             tcpServer = new TcpServer(
-                    PortConstants.TCP_SERVER, handler);
-
+                    PortConstants.TCP_SERVER,
+                    handler);
             liveViewService = new LiveViewService(
                     connectionRegistry,
                     PortConstants.UDP_LIVE_VIEW);
-
             heartbeatReceiver = new HeartbeatReceiver(
                     jdbi,
                     heartbeat -> machineRegistry.heartbeat(
@@ -76,7 +99,8 @@ public final class ServerNetworkRuntime implements AutoCloseable {
                             heartbeat.sequence(),
                             heartbeat.rttMillis(),
                             heartbeat.packetLossPercent()));
-            beaconBroadcaster = new BeaconBroadcaster(serverId, tcpServer.localPort());
+            beaconBroadcaster = new BeaconBroadcaster(
+                    serverId, tcpServer.localPort());
             tcpServer.start();
             heartbeatReceiver.start();
             beaconBroadcaster.start();
@@ -97,7 +121,7 @@ public final class ServerNetworkRuntime implements AutoCloseable {
 
     @Override
     public void close() throws IOException {
-        IOException closeFailure = null;
+        projectionGateway.close();
 
         if (liveViewService != null) {
             liveViewService.close();
@@ -109,15 +133,9 @@ public final class ServerNetworkRuntime implements AutoCloseable {
         if (heartbeatReceiver != null) {
             heartbeatReceiver.close();
         }
+
         if (tcpServer != null) {
-            try {
-                tcpServer.close();
-            } catch (IOException exception) {
-                closeFailure = exception;
-            }
-        }
-        if (closeFailure != null) {
-            throw closeFailure;
+            tcpServer.close();
         }
     }
 }

@@ -4,6 +4,7 @@ import com.dau.labmanagement.server.model.dao.MachineDao;
 import com.dau.labmanagement.server.model.dao.StudentSessionDao;
 import com.dau.labmanagement.server.model.service.StudentIdentityService;
 import com.dau.labmanagement.shared.protocol.MessageType;
+import com.dau.labmanagement.shared.protocol.classroom.LockCommandResult;
 import com.dau.labmanagement.shared.protocol.ProtocolFrame;
 import com.dau.labmanagement.shared.protocol.ProtocolVersion;
 import com.dau.labmanagement.shared.protocol.codec.TcpFrameCodec;
@@ -12,6 +13,7 @@ import com.dau.labmanagement.shared.protocol.message.HelloMessage;
 import com.dau.labmanagement.shared.protocol.message.LoginAckMessage;
 import com.dau.labmanagement.shared.protocol.message.LoginMessage;
 import com.dau.labmanagement.shared.protocol.message.LoginStatus;
+import com.dau.labmanagement.shared.protocol.projection.ProjectionLossReport;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.jdbi.v3.core.Jdbi;
 import org.slf4j.Logger;
@@ -40,6 +42,17 @@ public final class ClientSessionHandler implements TcpConnectionHandler {
     private final Jdbi jdbi;
     private final StudentIdentityService identityService;
     private final String serverId;
+    private ProjectionGateway projectionGateway;
+
+    public void setProjectionGateway(ProjectionGateway gateway) {
+        this.projectionGateway = gateway;
+    }
+
+    private ClassroomLockGateway lockGateway;
+
+    public void setLockGateway(ClassroomLockGateway lockGateway) {
+        this.lockGateway = lockGateway;
+    }
     private final BiConsumer<HelloMessage, String> clientRegistrationObserver;
 
     public ClientSessionHandler(Jdbi jdbi, String serverId) {
@@ -91,6 +104,13 @@ public final class ClientSessionHandler implements TcpConnectionHandler {
         Long activeStudentSessionId = null;
         StudentIdentityService.Challenge challenge = null;
         try {
+            if (projectionGateway != null) {
+                projectionGateway.register(hello.clientId(), socket);
+            }
+            if (lockGateway != null) {
+                lockGateway.register(clientId.toString(), socket);
+            }
+
             ProtocolFrame frame;
             while ((frame = TcpFrameCodec.read(socket.getInputStream())) != null) {
                 if (frame.version() != ProtocolVersion.CURRENT) {
@@ -107,6 +127,34 @@ public final class ClientSessionHandler implements TcpConnectionHandler {
                         }
                         activeStudentSessionId = outcome.studentSessionId();
                     }
+                } else if (frame.type() == MessageType.LOSS_REPORT
+                        && projectionGateway != null) {
+
+                    try {
+                        ProjectionLossReport report =
+                                TcpFrameCodec.payloadAs(
+                                        frame, ProjectionLossReport.class);
+
+                        projectionGateway.acceptReport(
+                                hello.clientId(), socket, report);
+
+                    } catch (IOException | IllegalArgumentException exception) {
+                        LOG.warn("Invalid projection loss report from {}", clientId);
+                    }
+                } else if (frame.type() == MessageType.RESULT
+                        && lockGateway != null
+                        && frame.payload().has("commandId")
+                        && frame.payload().has("sequence")
+                        && frame.payload().has("locked")
+                        && frame.payload().has("success")) {
+
+                    LockCommandResult result =
+                            TcpFrameCodec.payloadAs(
+                                    frame, LockCommandResult.class);
+
+                    lockGateway.acceptResult(
+                            clientId.toString(), socket, result);
+
                 } else {
                     LOG.debug("Received {} from connected client {}", frame.type(), clientId);
                 }
@@ -114,6 +162,12 @@ public final class ClientSessionHandler implements TcpConnectionHandler {
         } finally {
             if (connectionRegistry != null) {
                 connectionRegistry.unregister(hello.clientId(), socket);
+            }
+            if (projectionGateway != null) {
+                projectionGateway.unregister(hello.clientId(), socket);
+            }
+            if (lockGateway != null) {
+                lockGateway.unregister(clientId.toString(), socket);
             }
 
             if (challenge != null) {

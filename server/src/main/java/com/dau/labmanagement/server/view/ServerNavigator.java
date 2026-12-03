@@ -5,7 +5,10 @@ import com.dau.labmanagement.server.controller.DashboardController;
 import com.dau.labmanagement.server.controller.LoginController;
 import com.dau.labmanagement.server.model.service.LoginService;
 import com.dau.labmanagement.server.model.service.LoginSession;
+import com.dau.labmanagement.server.model.service.AccountManagementService;
 import com.dau.labmanagement.server.model.service.dashboard.MachineSessionRegistry;
+import com.dau.labmanagement.server.network.tcp.ProjectionGateway;
+import com.dau.labmanagement.server.network.tcp.ClassroomLockGateway;
 import javafx.fxml.FXMLLoader;
 import javafx.scene.Parent;
 import javafx.scene.Scene;
@@ -72,7 +75,7 @@ public final class ServerNavigator {
      * @param onLogout callback invoked when the user logs out
      */
     public void showDashboard(LoginSession session, Runnable onLogout) {
-        showDashboard(session, onLogout, null);
+        showDashboard(session, onLogout, null, null, null);
     }
 
     /**
@@ -86,10 +89,53 @@ public final class ServerNavigator {
             LoginSession session,
             Runnable onLogout,
             MachineSessionRegistry machineRegistry) {
+        showDashboard(session, onLogout, machineRegistry, null, null);
+    }
+
+    public void showDashboard(
+            LoginSession session,
+            Runnable onLogout,
+            MachineSessionRegistry machineRegistry,
+            ProjectionGateway projectionGateway
+    ) {
+        showDashboard(
+                session,
+                onLogout,
+                machineRegistry,
+                null,
+                null,
+                projectionGateway);
+    }
+
+    public void showDashboard(
+            LoginSession session,
+            Runnable onLogout,
+            MachineSessionRegistry machineRegistry,
+            AccountManagementService accountManagementService,
+            ClassroomLockGateway lockGateway) {
+        showDashboard(
+                session,
+                onLogout,
+                machineRegistry,
+                accountManagementService,
+                lockGateway,
+                null);
+    }
+
+    public void showDashboard(
+            LoginSession session,
+            Runnable onLogout,
+            MachineSessionRegistry machineRegistry,
+            AccountManagementService accountManagementService,
+            ClassroomLockGateway lockGateway,
+            ProjectionGateway projectionGateway) {
         View<DashboardController> view = load(DASHBOARD_VIEW);
+        view.controller().setLockGateway(lockGateway);
         view.controller().setOnLogout(Objects.requireNonNull(onLogout, "onLogout"));
         view.controller().setMachineRegistry(machineRegistry);
         view.controller().setLiveViewService(liveViewService);
+        view.controller().setProjectionGateway(projectionGateway);
+        view.controller().setAccountManagementService(accountManagementService);
         view.controller().setSession(session);
         stage.setTitle("DAU Lab Management - Server · " + session.roleLabel());
         scene.setRoot(view.root());

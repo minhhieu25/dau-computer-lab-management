@@ -53,10 +53,10 @@ public interface UserDao {
                 @Bind("role") String role,
                 @Bind("status") String status);
 
-    @SqlUpdate("UPDATE app_user SET status = :status WHERE user_id = :userId")
+    @SqlUpdate("UPDATE app_user SET status = :status WHERE user_id = :userId AND deleted_at IS NULL")
     int updateStatus(@Bind("userId") long userId, @Bind("status") String status);
 
-    @SqlUpdate("UPDATE app_user SET password_hash = :passwordHash WHERE user_id = :userId")
+    @SqlUpdate("UPDATE app_user SET password_hash = :passwordHash WHERE user_id = :userId AND deleted_at IS NULL")
     int updatePasswordHash(@Bind("userId") long userId, @Bind("passwordHash") String passwordHash);
 
     @SqlUpdate("UPDATE app_user SET deleted_at = now() WHERE user_id = :userId AND deleted_at IS NULL")

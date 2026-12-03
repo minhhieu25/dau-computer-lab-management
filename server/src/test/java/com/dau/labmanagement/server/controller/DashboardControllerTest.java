@@ -1,8 +1,15 @@
 package com.dau.labmanagement.server.controller;
 
 import com.dau.labmanagement.server.model.entity.UserRole;
+import com.dau.labmanagement.server.model.service.AccountManagementService;
 import com.dau.labmanagement.server.model.service.LoginSession;
+import com.dau.labmanagement.server.model.service.LoginSessionRegistry;
 import com.dau.labmanagement.server.model.service.dashboard.MachineSessionRegistry;
+import com.dau.labmanagement.server.testsupport.FxTestSupport;
+import com.dau.labmanagement.server.testsupport.LoginTestDatabase;
+import com.dau.labmanagement.server.model.service.authorization.ServerFeature;
+import com.dau.labmanagement.server.network.tcp.ClassroomLockGateway;
+import com.dau.labmanagement.server.network.tcp.ProjectionGateway;
 import javafx.application.Platform;
 import javafx.fxml.FXMLLoader;
 import javafx.scene.Parent;
@@ -77,6 +84,60 @@ class DashboardControllerTest {
     }
 
     @Test
+    void adminCanOpenAccountManagementFromTheDashboard() throws Exception {
+        try (LoginTestDatabase database = LoginTestDatabase.start()) {
+            AccountManagementService service =
+                    new AccountManagementService(database.jdbi());
+            Shell shell = loadShell(
+                    session(UserRole.ADMIN, "System Administrator"),
+                    null,
+                    service);
+
+            FxTestSupport.run(() ->
+                    shell.controller().navigateTo(ServerFeature.ACCOUNT_MANAGEMENT));
+
+            assertTrue(FxTestSupport.call(() ->
+                    shell.contentOutlet().getChildren().get(0) instanceof AccountManagementView));
+        }
+    }
+
+    @Test
+    void teacherCanOpenLockControlsWhenRuntimeIsAvailable() throws Exception {
+        Shell shell = loadShell(
+                session(UserRole.TEACHER, "Giảng viên Một"),
+                new MachineSessionRegistry());
+        ClassroomLockGateway gateway =
+                new ClassroomLockGateway(new LoginSessionRegistry());
+
+        FxTestSupport.run(() -> {
+            shell.controller().setLockGateway(gateway);
+            shell.controller().navigateTo(ServerFeature.SCREEN_LOCK);
+        });
+
+        assertTrue(FxTestSupport.call(() ->
+                shell.contentOutlet().getChildren().get(0) instanceof ClassroomLockView));
+    }
+
+    @Test
+    void teacherCanOpenLectureProjectionWhenRuntimeIsAvailable() throws Exception {
+        Shell shell = loadShell(session(UserRole.TEACHER, "Giảng viên Một"));
+        ProjectionGateway gateway =
+                new ProjectionGateway(new LoginSessionRegistry());
+
+        try {
+            FxTestSupport.run(() -> {
+                shell.controller().setProjectionGateway(gateway);
+                shell.controller().navigateTo(ServerFeature.LECTURE_BROADCAST);
+            });
+
+            assertTrue(FxTestSupport.call(() ->
+                    shell.contentOutlet().getChildren().get(0) instanceof ProjectionView));
+        } finally {
+            gateway.close();
+        }
+    }
+
+    @Test
     void logoutInvokesTheCallback() throws Exception {
         Shell shell = loadShell(session(UserRole.TEACHER, "Giảng viên Một"));
         AtomicReference<Boolean> loggedOut = new AtomicReference<>(false);
@@ -134,6 +195,13 @@ class DashboardControllerTest {
     private static Shell loadShell(
             LoginSession session,
             MachineSessionRegistry machineRegistry) throws Exception {
+        return loadShell(session, machineRegistry, null);
+    }
+
+    private static Shell loadShell(
+            LoginSession session,
+            MachineSessionRegistry machineRegistry,
+            AccountManagementService accountManagementService) throws Exception {
         AtomicReference<Shell> reference = new AtomicReference<>();
         CountDownLatch loaded = new CountDownLatch(1);
         Platform.runLater(() -> {
@@ -143,6 +211,7 @@ class DashboardControllerTest {
                 Parent root = loader.load();
                 DashboardController controller = loader.getController();
                 controller.setMachineRegistry(machineRegistry);
+                controller.setAccountManagementService(accountManagementService);
                 controller.setSession(session);
                 reference.set(new Shell(
                         controller,
