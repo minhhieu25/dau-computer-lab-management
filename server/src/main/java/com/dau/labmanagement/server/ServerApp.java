@@ -5,6 +5,7 @@ import com.dau.labmanagement.server.config.DataSourceProvider;
 import com.dau.labmanagement.server.config.DatabaseMigrator;
 import com.dau.labmanagement.server.config.JdbiProvider;
 import com.dau.labmanagement.server.model.service.JdbiLoginService;
+import com.dau.labmanagement.server.model.service.AccountManagementService;
 import com.dau.labmanagement.server.model.service.LoginService;
 import com.dau.labmanagement.server.model.service.LoginSession;
 import com.dau.labmanagement.server.model.service.LoginSessionRegistry;
@@ -124,6 +125,7 @@ public final class ServerApp extends Application {
                 session,
                 this::logout,
                 networkRuntime == null ? null : networkRuntime.getMachineRegistry(),
+                jdbi == null ? null : new AccountManagementService(jdbi),
                 networkRuntime == null ? null : networkRuntime.getLockGateway());
     }
 
