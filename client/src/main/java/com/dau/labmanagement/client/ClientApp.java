@@ -27,7 +27,6 @@ public final class ClientApp extends Application {
         ClientShellController controller = loader.getController();
         networkRuntime = new ClientNetworkRuntime(controller::setNetworkStatus);
         controller.setLoginAction(networkRuntime::loginStudent);
-        controller.setSubmissionAction(networkRuntime::submitNopBai);
 
         MonitoringWarning monitoringWarning =
                 new MonitoringWarning();

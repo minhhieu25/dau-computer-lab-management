@@ -150,6 +150,29 @@ public final class ClientSessionHandler implements TcpConnectionHandler {
                             LOG.warn("Invalid projection loss report from {}", clientId);
                         }
                     } else if (frame.type() == MessageType.RESULT
+                            && frame.payload().has("submissionSessionId")
+                            && frame.payload().has("success")) {
+                        long collectionSessionId =
+                                frame.payload().path("submissionSessionId").asLong(-1);
+                        if (!frame.payload().path("success").asBoolean(false)
+                                && activeStudentSessionId != null) {
+                            boolean markedFailed = false;
+                            if (upload != null) {
+                                submissionService.abort(upload);
+                                upload = null;
+                                lastUploadFile = false;
+                                markedFailed = true;
+                            }
+                            if (!markedFailed) {
+                                markedFailed = submissionService.failCollection(
+                                        activeStudentSessionId, collectionSessionId);
+                            }
+                            if (!markedFailed) {
+                                LOG.warn("Could not match failed collection {} from Client {}",
+                                        collectionSessionId, clientId);
+                            }
+                        }
+                    } else if (frame.type() == MessageType.RESULT
                             && frame.payload().has("transferId")
                             && frame.payload().has("success")) {
                         try {
@@ -182,8 +205,10 @@ public final class ClientSessionHandler implements TcpConnectionHandler {
                         }
                         String relativePath =
                                 frame.payload().path("relativePath").asText("");
+                        long collectionSessionId =
+                                frame.payload().path("collectionSessionId").asLong(-1);
                         upload = submissionService.begin(
-                                activeStudentSessionId, relativePath);
+                                activeStudentSessionId, collectionSessionId, relativePath);
                         lastUploadFile =
                                 frame.payload().path("lastFile").asBoolean(false);
                     } else if (frame.type() == MessageType.FILE_CHUNK) {

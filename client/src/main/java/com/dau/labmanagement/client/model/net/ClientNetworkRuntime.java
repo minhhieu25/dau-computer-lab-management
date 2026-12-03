@@ -1,9 +1,11 @@
 package com.dau.labmanagement.client.model.net;
 
 import com.dau.labmanagement.client.agent.FileReceiver;
+import com.dau.labmanagement.client.config.StudentDocumentPaths;
 import com.dau.labmanagement.client.model.liveview.ClientLiveViewController;
 import com.dau.labmanagement.client.model.classroom.ClientLockState;
 import com.dau.labmanagement.client.model.projection.ClientProjectionController;
+import com.dau.labmanagement.client.model.service.SubmissionFolderLock;
 import com.dau.labmanagement.shared.protocol.MessageType;
 import com.dau.labmanagement.shared.protocol.projection.ProjectionLossReport;
 
@@ -13,6 +15,7 @@ import com.dau.labmanagement.shared.protocol.ProtocolVersion;
 import com.dau.labmanagement.shared.protocol.codec.TcpFrameCodec;
 import com.dau.labmanagement.shared.protocol.message.FileBeginMessage;
 import com.dau.labmanagement.shared.protocol.message.FileTransferResultMessage;
+import com.dau.labmanagement.shared.protocol.message.CollectionStartMessage;
 import com.dau.labmanagement.shared.protocol.message.HelloAckMessage;
 import com.dau.labmanagement.shared.protocol.message.HelloMessage;
 import com.dau.labmanagement.shared.protocol.message.LoginAckMessage;
@@ -27,6 +30,7 @@ import java.io.IOException;
 import java.net.InetAddress;
 import java.net.Socket;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.security.GeneralSecurityException;
 import java.time.Duration;
@@ -36,8 +40,10 @@ import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.stream.Stream;
 import java.util.function.Supplier;
 
@@ -74,8 +80,10 @@ public final class ClientNetworkRuntime implements AutoCloseable {
     private final String hostname;
     private final int beaconPort;
     private final Consumer<String> statusConsumer;
+    private final Function<String, Path> submissionDirectoryResolver;
     private final AtomicBoolean connecting = new AtomicBoolean();
     private final AtomicBoolean running = new AtomicBoolean();
+    private final AtomicLong activeCollectionSessionId = new AtomicLong();
     private final FileReceiver fileReceiver = new FileReceiver();
     private final Object lifecycleLock = new Object();
     private volatile BeaconListener beaconListener;
@@ -83,6 +91,7 @@ public final class ClientNetworkRuntime implements AutoCloseable {
     private volatile HeartbeatMonitor heartbeatMonitor;
     private volatile String authenticatedStudentId;
     private volatile ClientMessageDispatcher dispatcher;
+    private volatile Thread collectionWorker;
 
     private final ClientLiveViewController liveViewController =
             new ClientLiveViewController();
@@ -114,6 +123,17 @@ public final class ClientNetworkRuntime implements AutoCloseable {
                 LOG.warn("File transfer from Server could not be completed: {}",
                         exception.getMessage());
                 onConnectionLost(source);
+            }
+            return;
+        }
+
+        if (frame.type() == MessageType.COLLECT_START) {
+            try {
+                CollectionStartMessage command =
+                        TcpFrameCodec.payloadAs(frame, CollectionStartMessage.class);
+                startCollection(source, command);
+            } catch (IOException | RuntimeException exception) {
+                LOG.warn("Invalid collection command from Server: {}", exception.getMessage());
             }
             return;
         }
@@ -176,8 +196,18 @@ public final class ClientNetworkRuntime implements AutoCloseable {
     }
 
     ClientNetworkRuntime(Consumer<String> statusConsumer, String hostname, int beaconPort) {
+        this(statusConsumer, hostname, beaconPort, StudentDocumentPaths::nopBaiDirectory);
+    }
+
+    ClientNetworkRuntime(
+            Consumer<String> statusConsumer,
+            String hostname,
+            int beaconPort,
+            Function<String, Path> submissionDirectoryResolver) {
         this.statusConsumer = Objects.requireNonNull(statusConsumer, "statusConsumer");
         this.hostname = Objects.requireNonNull(hostname, "hostname");
+        this.submissionDirectoryResolver = Objects.requireNonNull(
+                submissionDirectoryResolver, "submissionDirectoryResolver");
         if (beaconPort < 1 || beaconPort > 0xFFFF) {
             throw new IllegalArgumentException("Beacon port must be between 1 and 65535");
         }
@@ -457,55 +487,112 @@ public final class ClientNetworkRuntime implements AutoCloseable {
         }
     }
 
-    /** Sends every regular file under the Client's NopBai folder to the active collection. */
-    public int submitNopBai(Consumer<String> progress) throws IOException {
-        Objects.requireNonNull(progress, "progress");
+    private void startCollection(TcpClient source, CollectionStartMessage command) {
+        long sessionId = command.submissionSessionId();
+        long currentSessionId = activeCollectionSessionId.get();
+        if (currentSessionId == sessionId) {
+            return;
+        }
+        if (!activeCollectionSessionId.compareAndSet(0, sessionId)) {
+            reportCollectionFailure(source, sessionId, "Client đang xử lý một đợt thu bài khác.");
+            return;
+        }
+
         String studentId = authenticatedStudentId;
-        TcpClient client;
-        ClientMessageDispatcher currentDispatcher;
-        synchronized (lifecycleLock) {
-            client = tcpClient;
-            currentDispatcher = dispatcher;
+        ClientMessageDispatcher currentDispatcher = dispatcher;
+        if (studentId == null || currentDispatcher == null || source != tcpClient) {
+            activeCollectionSessionId.compareAndSet(sessionId, 0);
+            reportCollectionFailure(source, sessionId, "Sinh viên chưa đăng nhập trên Client.");
+            return;
         }
-        if (studentId == null || client == null || currentDispatcher == null) {
-            throw new IOException("Đăng nhập sinh viên trước khi nộp bài.");
+
+        Thread worker = Thread.ofVirtual().name("submission-pull-" + sessionId).unstarted(() -> {
+            try {
+                int count = sendNopBai(source, currentDispatcher, studentId, sessionId);
+                statusConsumer.accept("Thu bài hoàn tất: đã gửi " + count + " tệp.");
+            } catch (IOException exception) {
+                LOG.warn("Collection {} failed: {}", sessionId, exception.getMessage());
+                statusConsumer.accept("Thu bài thất bại: " + exception.getMessage());
+                reportCollectionFailure(source, sessionId, exception.getMessage());
+            } finally {
+                collectionWorker = null;
+                activeCollectionSessionId.compareAndSet(sessionId, 0);
+            }
+        });
+        collectionWorker = worker;
+        worker.start();
+    }
+
+    private int sendNopBai(
+            TcpClient client,
+            ClientMessageDispatcher currentDispatcher,
+            String studentId,
+            long sessionId) throws IOException {
+        if (client != tcpClient || currentDispatcher != dispatcher) {
+            throw new IOException("Kết nối Server đã thay đổi.");
         }
-        Path root = Path.of(System.getProperty("user.home"), "NopBai");
-        if (!Files.isDirectory(root)) throw new IOException("Không tìm thấy thư mục " + root);
-        try (Stream<Path> paths = Files.walk(root)) {
-            List<Path> files = paths.filter(Files::isRegularFile).sorted().toList();
-            if (files.isEmpty()) throw new IOException("Thư mục NopBai không có tệp.");
+        Path root = submissionDirectoryResolver.apply(studentId).toAbsolutePath().normalize();
+        Files.createDirectories(root);
+
+        try (SubmissionFolderLock ignored = SubmissionFolderLock.acquire(root)) {
+            statusConsumer.accept("Đang khóa thư mục NopBai và gửi bài...");
+            List<Path> files;
+            try (Stream<Path> paths = Files.walk(root)) {
+                files = paths.filter(path -> Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS))
+                        .sorted()
+                        .toList();
+            }
+            if (files.isEmpty()) {
+                throw new IOException("Thư mục NopBai không có tệp.");
+            }
+
             int sent = 0;
-            synchronized (client) {
+            for (int fileIndex = 0; fileIndex < files.size(); fileIndex++) {
                 if (client != tcpClient || currentDispatcher != dispatcher) {
                     throw new IOException("Kết nối Server đã thay đổi.");
                 }
-                for (int fileIndex = 0; fileIndex < files.size(); fileIndex++) {
-                    Path file = files.get(fileIndex);
-                    String relative = root.relativize(file).toString().replace('\\', '/');
-                    client.send(new ProtocolFrame(MessageType.FILE_BEGIN, ProtocolVersion.CURRENT,
-                            OBJECT_MAPPER.valueToTree(java.util.Map.of(
-                                    "relativePath", relative, "lastFile", fileIndex == files.size() - 1))));
-                    try (var input = Files.newInputStream(file)) {
-                        byte[] chunk = new byte[192 * 1024];
-                        int count;
-                        while ((count = input.read(chunk)) >= 0) {
-                            if (count == 0) continue;
-                            String encoded = java.util.Base64.getEncoder().encodeToString(Arrays.copyOf(chunk, count));
-                            client.send(new ProtocolFrame(MessageType.FILE_CHUNK, ProtocolVersion.CURRENT,
-                                    OBJECT_MAPPER.valueToTree(java.util.Map.of("data", encoded))));
-                        }
+                Path file = files.get(fileIndex);
+                String relative = root.relativize(file).toString().replace('\\', '/');
+                client.send(new ProtocolFrame(MessageType.FILE_BEGIN, ProtocolVersion.CURRENT,
+                        OBJECT_MAPPER.valueToTree(java.util.Map.of(
+                                "collectionSessionId", sessionId,
+                                "relativePath", relative,
+                                "lastFile", fileIndex == files.size() - 1))));
+                try (var input = Files.newInputStream(file)) {
+                    byte[] chunk = new byte[192 * 1024];
+                    int count;
+                    while ((count = input.read(chunk)) >= 0) {
+                        if (count == 0) continue;
+                        String encoded = java.util.Base64.getEncoder().encodeToString(
+                                Arrays.copyOf(chunk, count));
+                        client.send(new ProtocolFrame(MessageType.FILE_CHUNK, ProtocolVersion.CURRENT,
+                                OBJECT_MAPPER.valueToTree(java.util.Map.of("data", encoded))));
                     }
-                    client.send(new ProtocolFrame(MessageType.FILE_END, ProtocolVersion.CURRENT,
-                            OBJECT_MAPPER.createObjectNode()));
-                    currentDispatcher.awaitSubmissionResult();
-                    progress.accept("Đã gửi " + (++sent) + "/" + files.size() + " tệp");
                 }
+                client.send(new ProtocolFrame(MessageType.FILE_END, ProtocolVersion.CURRENT,
+                        OBJECT_MAPPER.createObjectNode()));
+                currentDispatcher.awaitSubmissionResult();
+                sent++;
+                statusConsumer.accept("Đã gửi " + sent + "/" + files.size() + " tệp.");
             }
             return sent;
+        }
+    }
+
+    private void reportCollectionFailure(TcpClient client, long sessionId, String message) {
+        try {
+            client.send(new ProtocolFrame(
+                    MessageType.RESULT,
+                    ProtocolVersion.CURRENT,
+                    OBJECT_MAPPER.valueToTree(java.util.Map.of(
+                            "submissionSessionId", sessionId,
+                            "success", false,
+                            "message", message == null || message.isBlank()
+                                    ? "Client không thể gửi bài."
+                                    : message))));
         } catch (IOException exception) {
+            LOG.warn("Could not report collection failure to Server: {}", exception.getMessage());
             onConnectionLost(client);
-            throw exception;
         }
     }
     private static String resolveHostname() {
@@ -576,6 +663,20 @@ public final class ClientNetworkRuntime implements AutoCloseable {
         } finally {
             if (client != null) {
                 client.close();
+            }
+        }
+
+        Thread worker = collectionWorker;
+        if (worker != null && worker != Thread.currentThread()) {
+            try {
+                worker.join(10_000);
+            } catch (InterruptedException exception) {
+                Thread.currentThread().interrupt();
+                throw new IOException("Interrupted while restoring NopBai permissions.", exception);
+            }
+            if (worker.isAlive()) {
+                throw new IOException(
+                        "Collection is still stopping; NopBai permissions may need recovery.");
             }
         }
     }

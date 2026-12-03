@@ -104,6 +104,20 @@ only accepts active student accounts. `LOGIN_ACK` then returns either
 `REJECTED` with a generic authentication error. A rejected login does not close
 the TCP session or change the machine's Online state.
 
+### Submission collection (SC-011)
+
+After the teacher starts a collection, the Server sends `COLLECT_START` to each
+selected, authenticated Client with `submissionSessionId`. The Client locks
+`D:\ThuMucDungChung\<MSSV>\NopBai` by temporarily denying write/delete access
+through Windows ACLs, then sends each file using `FILE_BEGIN` (`relativePath`,
+`collectionSessionId`, `lastFile`), `FILE_CHUNK` (`data`, Base64), and
+`FILE_END`. The Server accepts files only for the active collection assigned
+to that authenticated student and machine. A Client that cannot collect sends
+`RESULT` with `submissionSessionId`, `success: false`, and a message; the
+Server marks that student's submission failed. The Client restores the original
+ACLs after success or a handled failure. Force-terminating the Client while
+ACLs are changed can interrupt restoration and may require manual recovery.
+
 ## 6. Heartbeat
 
 | Message | Transport | Direction | Payload |
@@ -135,6 +149,6 @@ of this state.
 ## 8. Scope and compatibility
 
 Version 1 implements stable message codes, typed DTOs for discovery/session/
-heartbeat, TCP framing, and UDP control framing. Login, classroom control, file
-transfer, projection video, and screen streaming use the reserved codes above
-but are implemented by their respective feature tasks.
+heartbeat and submission collection, TCP framing, and UDP control framing.
+Login, classroom control, file transfer, projection video, and screen
+streaming are implemented by their respective feature tasks.

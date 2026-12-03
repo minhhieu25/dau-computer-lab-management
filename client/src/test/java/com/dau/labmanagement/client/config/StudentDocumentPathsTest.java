@@ -17,11 +17,20 @@ class StudentDocumentPathsTest {
     }
 
     @Test
+    void resolvesTheSubmissionDirectoryUnderTheAuthenticatedStudentId() {
+        assertEquals(
+                Path.of("D:\\ThuMucDungChung\\2101207\\NopBai"),
+                StudentDocumentPaths.nopBaiDirectory("2101207"));
+    }
+
+    @Test
     void rejectsStudentIdsThatCouldEscapeTheSharedDirectory() {
         assertThrows(IllegalArgumentException.class,
                 () -> StudentDocumentPaths.deBaiDirectory("..\\other-student"));
         assertThrows(IllegalArgumentException.class,
                 () -> StudentDocumentPaths.deBaiDirectory("D:\\other-student"));
+        assertThrows(IllegalArgumentException.class,
+                () -> StudentDocumentPaths.nopBaiDirectory("..\\other-student"));
     }
 
     @Test

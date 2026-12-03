@@ -139,7 +139,10 @@ public final class ServerApp extends Application {
                         ? null : networkRuntime.getProjectionGateway(),
                 networkRuntime == null
                         ? null : networkRuntime.getFileDistributionService(),
-                jdbi == null ? null : new SubmissionService(jdbi));
+                jdbi == null || networkRuntime == null
+                        ? null
+                        : new SubmissionService(
+                                jdbi, networkRuntime.getConnectionRegistry()));
     }
 
     private void logout() {

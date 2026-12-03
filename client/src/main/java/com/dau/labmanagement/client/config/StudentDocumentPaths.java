@@ -19,6 +19,21 @@ public final class StudentDocumentPaths {
      * @throws IllegalArgumentException if the ID is not a safe single directory name
      */
     public static Path deBaiDirectory(String studentId) {
+        return studentDirectory(studentId, "DeBai");
+    }
+
+    /**
+     * Resolves the fixed submission directory for an authenticated student.
+     *
+     * @param studentId the authenticated student ID
+     * @return the student's NopBai directory
+     * @throws IllegalArgumentException if the ID is not a safe single directory name
+     */
+    public static Path nopBaiDirectory(String studentId) {
+        return studentDirectory(studentId, "NopBai");
+    }
+
+    private static Path studentDirectory(String studentId, String documentFolder) {
         if (studentId == null || studentId.isBlank()) {
             throw new IllegalArgumentException("Student ID is required");
         }
@@ -33,7 +48,7 @@ public final class StudentDocumentPaths {
             }
 
             Path directory = SHARED_ROOT.resolve(studentDirectory)
-                    .resolve("DeBai")
+                    .resolve(documentFolder)
                     .normalize();
             if (!directory.startsWith(SHARED_ROOT)
                     || !SHARED_ROOT.equals(directory.getParent().getParent())) {

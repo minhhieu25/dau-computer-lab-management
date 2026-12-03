@@ -35,7 +35,6 @@ public final class ClientShellController {
     private LoginAction loginAction;
     private String authenticatedStudentId;
     private String authenticatedFullName;
-    private SubmissionAction submissionAction;
 
     @FXML
     private void initialize() {
@@ -63,24 +62,7 @@ public final class ClientShellController {
                 ? "Chưa đăng nhập · khi đã kết nối Server, máy vẫn Online."
                 : "Đã định danh: " + authenticatedFullName + " · " + authenticatedStudentId);
         status.getStyleClass().add("body-text");
-        Button submit = new Button("Nộp nội dung thư mục NopBai");
-        submit.getStyleClass().add("primary-button");
-        submit.setDisable(authenticatedStudentId == null || submissionAction == null);
-        submit.setOnAction(event -> {
-            submit.setDisable(true);
-            status.setText("Đang gửi bài...");
-            Thread.ofVirtual().start(() -> {
-                try {
-                    int count = submissionAction.submit(message -> Platform.runLater(() -> status.setText(message)));
-                    Platform.runLater(() -> status.setText("Đã nộp " + count + " tệp."));
-                } catch (IOException exception) {
-                    Platform.runLater(() -> status.setText(exception.getMessage()));
-                } finally {
-                    Platform.runLater(() -> submit.setDisable(false));
-                }
-            });
-        });
-        panel.getChildren().addAll(heading, status, submit);
+        panel.getChildren().addAll(heading, status);
         contentOutlet.getChildren().setAll(panel);
     }
 
@@ -225,10 +207,6 @@ public final class ClientShellController {
         this.loginAction = loginAction;
     }
 
-    public void setSubmissionAction(SubmissionAction submissionAction) {
-        this.submissionAction = submissionAction;
-    }
-
     /** Replaces the current Client screen without creating another stage. */
     public void showContent(Node content, String title) {
         if (content == null || title == null || title.isBlank()) {
@@ -252,8 +230,4 @@ public final class ClientShellController {
         LoginAckMessage login(String studentId, char[] password) throws IOException;
     }
 
-    @FunctionalInterface
-    public interface SubmissionAction {
-        int submit(java.util.function.Consumer<String> progress) throws IOException;
-    }
 }

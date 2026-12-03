@@ -96,8 +96,11 @@ final class SubmissionManagementView extends VBox {
 
     private void startCollection() {
         try {
-            long id = service.start(teacher, name.getText(), selected.stream().toList());
-            feedback.setText("Đợt thu #" + id + " đã bắt đầu. Sinh viên mở Client và chọn Nộp bài.");
+            SubmissionService.StartResult result =
+                    service.start(teacher, name.getText(), selected.stream().toList());
+            feedback.setText("Đợt thu #" + result.sessionId() + ": đã gửi lệnh tới "
+                    + result.dispatchedCount() + "/" + result.targetCount() + " máy; "
+                    + result.failedCount() + " máy không nhận được lệnh.");
             name.clear();
             reload();
         } catch (RuntimeException exception) {

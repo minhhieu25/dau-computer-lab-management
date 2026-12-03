@@ -6,6 +6,7 @@ import com.dau.labmanagement.shared.protocol.ProtocolVersion;
 import com.dau.labmanagement.shared.protocol.codec.TcpFrameCodec;
 import com.dau.labmanagement.shared.protocol.codec.UdpFrameCodec;
 import com.dau.labmanagement.shared.protocol.message.BeaconMessage;
+import com.dau.labmanagement.shared.protocol.message.CollectionStartMessage;
 import com.dau.labmanagement.shared.protocol.message.FileBeginMessage;
 import com.dau.labmanagement.shared.protocol.message.FileEndMessage;
 import com.dau.labmanagement.shared.protocol.message.FileTransferResultMessage;
@@ -28,6 +29,7 @@ import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.util.Base64;
 import java.util.HexFormat;
+import java.util.Locale;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
@@ -39,6 +41,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 class ClientNetworkRuntimeFileTransferTest {
 
@@ -104,7 +107,8 @@ class ClientNetworkRuntimeFileTransferTest {
     }
 
     @Test
-    void submitsFilesAndRoutesServerAcknowledgmentThroughTheSingleTcpReader() throws Exception {
+    void pullsSubmissionFilesAutomaticallyAfterServerCollectionCommand() throws Exception {
+        assumeTrue(System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("windows"));
         int beaconPort;
         try (DatagramSocket probe = new DatagramSocket(0)) {
             beaconPort = probe.getLocalPort();
@@ -120,46 +124,42 @@ class ClientNetworkRuntimeFileTransferTest {
         }
         Files.write(submission, source);
 
-        String oldUserHome = System.getProperty("user.home");
         CountDownLatch connected = new CountDownLatch(1);
+        CountDownLatch collectionCompleted = new CountDownLatch(1);
         AtomicReference<Throwable> serverFailure = new AtomicReference<>();
         CompletableFuture<byte[]> received = new CompletableFuture<>();
 
-        try {
-            System.setProperty("user.home", home.toString());
-            try (ServerSocket server = new ServerSocket(0);
-                 ClientNetworkRuntime runtime = new ClientNetworkRuntime(
-                         status -> {
-                             if (status.startsWith("Connected to server")) {
-                                 connected.countDown();
-                             }
-                         },
-                         "submission-test-client",
-                         beaconPort);
-                 DatagramSocket beaconSender = new DatagramSocket()) {
-                Thread serverThread = Thread.ofVirtual().start(() ->
-                        acceptSubmission(server, studentId, received, serverFailure));
-                runtime.start();
-                sendBeacon(beaconSender, beaconPort, server.getLocalPort());
-                assertTrue(connected.await(5, TimeUnit.SECONDS));
+        try (ServerSocket server = new ServerSocket(0);
+             ClientNetworkRuntime runtime = new ClientNetworkRuntime(
+                     status -> {
+                         if (status.startsWith("Connected to server")) {
+                             connected.countDown();
+                         }
+                         if (status.startsWith("Thu bài hoàn tất")) {
+                             collectionCompleted.countDown();
+                         }
+                     },
+                     "submission-test-client",
+                     beaconPort,
+                     ignored -> home.resolve("NopBai"));
+             DatagramSocket beaconSender = new DatagramSocket()) {
+            Thread serverThread = Thread.ofVirtual().start(() ->
+                    acceptSubmission(server, studentId, received, serverFailure));
+            runtime.start();
+            sendBeacon(beaconSender, beaconPort, server.getLocalPort());
+            assertTrue(connected.await(5, TimeUnit.SECONDS));
 
-                LoginAckMessage login = runtime.loginStudent(
-                        studentId, "TemporaryPassword!".toCharArray());
-                assertEquals(LoginStatus.AUTHENTICATED, login.status());
-                assertEquals(1, runtime.submitNopBai(message -> { }));
-                assertArrayEquals(source, received.get(10, TimeUnit.SECONDS));
-                assertNull(serverFailure.get());
+            LoginAckMessage login = runtime.loginStudent(
+                    studentId, "TemporaryPassword!".toCharArray());
+            assertEquals(LoginStatus.AUTHENTICATED, login.status());
+            assertArrayEquals(source, received.get(10, TimeUnit.SECONDS));
+            assertTrue(collectionCompleted.await(10, TimeUnit.SECONDS));
+            assertNull(serverFailure.get());
 
-                server.close();
-                serverThread.join(5_000);
-                assertFalse(serverThread.isAlive());
-            }
+            server.close();
+            serverThread.join(5_000);
+            assertFalse(serverThread.isAlive());
         } finally {
-            if (oldUserHome == null) {
-                System.clearProperty("user.home");
-            } else {
-                System.setProperty("user.home", oldUserHome);
-            }
             deleteStudentDirectory(home);
         }
     }
@@ -189,10 +189,13 @@ class ClientNetworkRuntimeFileTransferTest {
             write(socket, MessageType.LOGIN_ACK, new LoginAckMessage(
                     LoginStatus.AUTHENTICATED, null, null, 0,
                     11L, studentId, "SC-011 test student", null));
+            write(socket, MessageType.COLLECT_START,
+                    new CollectionStartMessage(21));
 
             ProtocolFrame begin = TcpFrameCodec.read(socket.getInputStream());
             assertEquals(MessageType.FILE_BEGIN, begin.type());
             assertEquals("nested/work.bin", begin.payload().path("relativePath").asText());
+            assertEquals(21, begin.payload().path("collectionSessionId").asLong());
             assertTrue(begin.payload().path("lastFile").asBoolean());
 
             ByteArrayOutputStream content = new ByteArrayOutputStream();
