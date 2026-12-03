@@ -1,6 +1,7 @@
 package com.dau.labmanagement.client;
 
 import com.dau.labmanagement.client.controller.ClientShellController;
+import com.dau.labmanagement.client.controller.ProjectionFocusView;
 import com.dau.labmanagement.client.model.net.ClientNetworkRuntime;
 import javafx.application.Application;
 import javafx.fxml.FXMLLoader;
@@ -33,7 +34,14 @@ public final class ClientApp extends Application {
 
         networkRuntime.setLockOverlay(lockOverlay::apply);
 
-        Scene scene = new Scene(shell, 1180, 760);
+        ProjectionFocusView projection =
+                new ProjectionFocusView(stage, shell);
+
+        networkRuntime.setProjectionCallbacks(
+                projection::setActive,
+                projection::acceptFrame);
+
+        Scene scene = new Scene(projection.root(), 1180, 760);
         scene.getStylesheets().add(ClientApp.class.getResource("/css/client.css").toExternalForm());
         stage.setTitle("DAU Lab Management - Client");
         stage.setMinWidth(960);

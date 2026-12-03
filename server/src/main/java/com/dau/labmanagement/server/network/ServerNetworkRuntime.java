@@ -5,6 +5,7 @@ import com.dau.labmanagement.server.network.tcp.ClientSessionHandler;
 import com.dau.labmanagement.server.network.tcp.ClassroomLockGateway;
 import com.dau.labmanagement.server.model.service.LoginSessionRegistry;
 import com.dau.labmanagement.server.network.tcp.TcpServer;
+import com.dau.labmanagement.server.network.tcp.ProjectionGateway;
 import com.dau.labmanagement.server.network.udp.BeaconBroadcaster;
 import com.dau.labmanagement.server.network.udp.HeartbeatReceiver;
 import com.dau.labmanagement.shared.protocol.PortConstants;
@@ -22,6 +23,7 @@ public final class ServerNetworkRuntime implements AutoCloseable {
 
     private final String serverId = UUID.randomUUID().toString();
     private final Jdbi jdbi;
+    private final ProjectionGateway projectionGateway;
     private final MachineSessionRegistry machineRegistry = new MachineSessionRegistry();
 
     private final ClassroomLockGateway lockGateway;
@@ -36,10 +38,15 @@ public final class ServerNetworkRuntime implements AutoCloseable {
 
     public ServerNetworkRuntime(
             Jdbi jdbi,
-            LoginSessionRegistry sessions) {
-
+            LoginSessionRegistry loginSessions
+    ) {
         this.jdbi = Objects.requireNonNull(jdbi, "jdbi");
-        this.lockGateway = new ClassroomLockGateway(sessions);
+        this.projectionGateway = new ProjectionGateway(loginSessions);
+        this.lockGateway = new ClassroomLockGateway(loginSessions);
+    }
+
+    public ProjectionGateway getProjectionGateway() {
+        return projectionGateway;
     }
 
     public ClassroomLockGateway getLockGateway() {
@@ -51,16 +58,16 @@ public final class ServerNetworkRuntime implements AutoCloseable {
     }
 
     public void start() throws IOException {
-        ClientSessionHandler handler =
-                new ClientSessionHandler(
-                        jdbi,
-                        serverId,
-                        (hello, ipAddress) -> machineRegistry.register(
-                                hello.clientId(),
-                                hello.hostname(),
-                                ipAddress,
-                                null));
+        ClientSessionHandler handler = new ClientSessionHandler(
+                jdbi,
+                serverId,
+                (hello, ipAddress) -> machineRegistry.register(
+                        hello.clientId(),
+                        hello.hostname(),
+                        ipAddress,
+                        null));
 
+        handler.setProjectionGateway(projectionGateway);
         handler.setLockGateway(lockGateway);
 
         tcpServer = new TcpServer(
@@ -95,6 +102,8 @@ public final class ServerNetworkRuntime implements AutoCloseable {
 
     @Override
     public void close() throws IOException {
+        projectionGateway.close();
+
         IOException closeFailure = null;
         if (beaconBroadcaster != null) {
             beaconBroadcaster.close();

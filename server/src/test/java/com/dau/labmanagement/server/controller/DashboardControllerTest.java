@@ -9,6 +9,7 @@ import com.dau.labmanagement.server.testsupport.FxTestSupport;
 import com.dau.labmanagement.server.testsupport.LoginTestDatabase;
 import com.dau.labmanagement.server.model.service.authorization.ServerFeature;
 import com.dau.labmanagement.server.network.tcp.ClassroomLockGateway;
+import com.dau.labmanagement.server.network.tcp.ProjectionGateway;
 import javafx.application.Platform;
 import javafx.fxml.FXMLLoader;
 import javafx.scene.Parent;
@@ -115,6 +116,25 @@ class DashboardControllerTest {
 
         assertTrue(FxTestSupport.call(() ->
                 shell.contentOutlet().getChildren().get(0) instanceof ClassroomLockView));
+    }
+
+    @Test
+    void teacherCanOpenLectureProjectionWhenRuntimeIsAvailable() throws Exception {
+        Shell shell = loadShell(session(UserRole.TEACHER, "Giảng viên Một"));
+        ProjectionGateway gateway =
+                new ProjectionGateway(new LoginSessionRegistry());
+
+        try {
+            FxTestSupport.run(() -> {
+                shell.controller().setProjectionGateway(gateway);
+                shell.controller().navigateTo(ServerFeature.LECTURE_BROADCAST);
+            });
+
+            assertTrue(FxTestSupport.call(() ->
+                    shell.contentOutlet().getChildren().get(0) instanceof ProjectionView));
+        } finally {
+            gateway.close();
+        }
     }
 
     @Test

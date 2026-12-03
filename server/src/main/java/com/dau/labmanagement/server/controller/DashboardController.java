@@ -6,6 +6,7 @@ import com.dau.labmanagement.server.model.service.LoginSession;
 import com.dau.labmanagement.server.model.service.authorization.RolePermissionService;
 import com.dau.labmanagement.server.model.service.authorization.ServerFeature;
 import com.dau.labmanagement.server.model.service.dashboard.MachineSessionRegistry;
+import com.dau.labmanagement.server.network.tcp.ProjectionGateway;
 import com.dau.labmanagement.server.network.tcp.ClassroomLockGateway;
 import javafx.fxml.FXML;
 import javafx.scene.control.Button;
@@ -43,6 +44,11 @@ public final class DashboardController {
 
     private LoginSession session;
     private MachineSessionRegistry machineRegistry;
+    private ProjectionGateway projectionGateway;
+
+    public void setProjectionGateway(ProjectionGateway gateway) {
+        this.projectionGateway = gateway;
+    }
     private ClassroomLockGateway lockGateway;
     private AccountManagementService accountManagementService;
 
@@ -183,11 +189,32 @@ public final class DashboardController {
                 }
             }
 
+            case LECTURE_BROADCAST ->
+                    showProjection(
+                            feature.getTitle(),
+                            feature.getDescription());
+
             default ->
                     showPlaceholder(
                             feature.getTitle(),
                             feature.getDescription());
         }
+    }
+
+    private void showProjection(String title, String description) {
+        pageTitle.setText(title);
+
+        if (projectionGateway == null) {
+            showPlaceholder(title,
+                    "Không thể trình chiếu vì Server network chưa khởi động.");
+            return;
+        }
+
+        contentOutlet.getChildren().setAll(
+                new ProjectionView(
+                        projectionGateway,
+                        session,
+                        machineRegistry));
     }
 
     private void showPlaceholder(String title, String description) {

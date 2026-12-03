@@ -1,6 +1,7 @@
 package com.dau.labmanagement.client.model.net;
 
 import com.dau.labmanagement.client.model.classroom.ClientLockState;
+import com.dau.labmanagement.client.model.projection.ClientProjectionController;
 import com.dau.labmanagement.shared.protocol.MessageType;
 import com.dau.labmanagement.shared.protocol.ProtocolFrame;
 import com.dau.labmanagement.shared.protocol.ProtocolVersion;
@@ -8,51 +9,59 @@ import com.dau.labmanagement.shared.protocol.classroom.LockCommand;
 import com.dau.labmanagement.shared.protocol.classroom.LockCommandResult;
 import com.dau.labmanagement.shared.protocol.codec.TcpFrameCodec;
 import com.dau.labmanagement.shared.protocol.message.LoginAckMessage;
+import com.dau.labmanagement.shared.protocol.projection.ProjectionStartMessage;
+import com.dau.labmanagement.shared.protocol.projection.ProjectionStopMessage;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
 import java.util.Objects;
 import java.util.concurrent.ArrayBlockingQueue;
-import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
+/** Single TCP reader for login, classroom lock, and projection messages. */
 public final class ClientMessageDispatcher implements AutoCloseable {
 
-    private static final ObjectMapper MAPPER =
-            new ObjectMapper();
+    private static final Logger LOG =
+            LoggerFactory.getLogger(ClientMessageDispatcher.class);
+    private static final ObjectMapper MAPPER = new ObjectMapper();
 
     private final TcpClient client;
     private final ClientLockState lockState;
+    private final ClientProjectionController projection;
     private final Runnable connectionLostHandler;
 
-    private final AtomicBoolean running =
-            new AtomicBoolean();
-
-    private final BlockingQueue<LoginAckMessage> loginReplies =
+    private final AtomicBoolean running = new AtomicBoolean();
+    private final AtomicBoolean closed = new AtomicBoolean();
+    private final ArrayBlockingQueue<LoginAckMessage> loginReplies =
             new ArrayBlockingQueue<>(8);
 
-    private volatile Thread readerThread;
+    private volatile Thread reader;
 
     public ClientMessageDispatcher(
             TcpClient client,
             ClientLockState lockState,
+            ClientProjectionController projection,
             Runnable connectionLostHandler) {
-
         this.client = Objects.requireNonNull(client);
         this.lockState = Objects.requireNonNull(lockState);
+        this.projection = Objects.requireNonNull(projection);
         this.connectionLostHandler =
                 Objects.requireNonNull(connectionLostHandler);
     }
 
-    public void start() {
+    public synchronized void start() {
+        if (closed.get()) {
+            throw new IllegalStateException("Dispatcher is closed");
+        }
         if (!running.compareAndSet(false, true)) {
-            throw new IllegalStateException(
-                    "Dispatcher already running");
+            throw new IllegalStateException("Dispatcher already running");
         }
 
-        readerThread = Thread.ofVirtual()
-                .name("client-tcp-dispatcher")
+        reader = Thread.ofVirtual()
+                .name("client-message-dispatcher")
                 .start(this::readLoop);
     }
 
@@ -60,65 +69,63 @@ public final class ClientMessageDispatcher implements AutoCloseable {
         try {
             while (running.get()) {
                 ProtocolFrame frame = client.receive();
-
                 if (frame == null) {
-                    throw new IOException("TCP connection closed");
+                    throw new IOException("Server closed TCP connection");
                 }
-
                 if (frame.version() != ProtocolVersion.CURRENT) {
-                    throw new IOException(
-                            "Unsupported protocol version");
+                    throw new IOException("Unsupported protocol version");
                 }
 
                 switch (frame.type()) {
                     case LOGIN_ACK -> {
-                        LoginAckMessage acknowledgment =
+                        LoginAckMessage reply =
                                 TcpFrameCodec.payloadAs(
                                         frame, LoginAckMessage.class);
-
-                        if (!loginReplies.offer(acknowledgment)) {
+                        if (!loginReplies.offer(reply)) {
                             throw new IOException(
-                                    "Login response queue is full");
+                                    "Login reply queue is full");
                         }
                     }
-
                     case LOCK, UNLOCK -> handleLock(frame);
-
-                    default -> {
-                        // Reserved for other feature tasks.
-                    }
+                    case PROJ_START -> projection.start(
+                            TcpFrameCodec.payloadAs(
+                                    frame, ProjectionStartMessage.class));
+                    case PROJ_STOP -> projection.stop(
+                            TcpFrameCodec.payloadAs(
+                                    frame, ProjectionStopMessage.class));
+                    default -> LOG.debug(
+                            "Ignoring message {}", frame.type());
                 }
             }
-
         } catch (IOException | RuntimeException exception) {
-            // Network runtime handles reconnection.
+            if (running.get()) {
+                LOG.warn("TCP dispatcher stopped: {}",
+                        exception.getMessage());
+            }
         } finally {
-            if (running.getAndSet(false)) {
-                connectionLostHandler.run();
+            boolean notifyConnectionLost = running.getAndSet(false);
+            try {
+                if (notifyConnectionLost) {
+                    connectionLostHandler.run();
+                }
+            } finally {
+                close();
             }
         }
     }
 
-    private void handleLock(ProtocolFrame frame)
-            throws IOException {
-
+    private void handleLock(ProtocolFrame frame) throws IOException {
         LockCommand command = TcpFrameCodec.payloadAs(
                 frame, LockCommand.class);
-
-        if ((frame.type() == MessageType.LOCK)
-                != command.locked()) {
-
-            throw new IOException(
-                    "Inconsistent classroom command");
+        if ((frame.type() == MessageType.LOCK) != command.locked()) {
+            throw new IOException("Inconsistent classroom command");
         }
 
         LockCommandResult result;
-
         synchronized (lockState) {
             if (!running.get()) {
                 return;
             }
-
             result = lockState.apply(command);
         }
 
@@ -128,55 +135,51 @@ public final class ClientMessageDispatcher implements AutoCloseable {
                 MAPPER.valueToTree(result)));
     }
 
-    public LoginAckMessage awaitLoginAck()
-            throws IOException {
-
+    public LoginAckMessage awaitLoginAck() throws IOException {
         long deadline = System.nanoTime()
                 + TimeUnit.SECONDS.toNanos(10);
 
         try {
             while (running.get()
                     && System.nanoTime() < deadline) {
-
                 LoginAckMessage reply =
-                        loginReplies.poll(
-                                200, TimeUnit.MILLISECONDS);
-
+                        loginReplies.poll(200, TimeUnit.MILLISECONDS);
                 if (reply != null) {
                     return reply;
                 }
             }
-
             throw new IOException(
-                    "Login response timed out or disconnected");
-
+                    "Login response timed out or connection was lost");
         } catch (InterruptedException exception) {
             Thread.currentThread().interrupt();
-
             throw new IOException(
-                    "Login interrupted", exception);
+                    "Login response interrupted", exception);
         }
     }
 
     @Override
-    public void close() {
+    public synchronized void close() {
         running.set(false);
-        loginReplies.clear();
+        if (!closed.compareAndSet(false, true)) {
+            return;
+        }
 
+        loginReplies.clear();
         try {
             client.close();
-        } catch (IOException ignored) {
+        } catch (IOException exception) {
+            LOG.debug("Could not close TCP client", exception);
         }
 
-        Thread reader = readerThread;
-
-        if (reader != null
-                && reader != Thread.currentThread()) {
-            reader.interrupt();
-        }
-
+        projection.close();
         synchronized (lockState) {
             lockState.failSafe();
+        }
+
+        Thread readerThread = reader;
+        if (readerThread != null
+                && readerThread != Thread.currentThread()) {
+            readerThread.interrupt();
         }
     }
 }

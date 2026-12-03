@@ -124,13 +124,22 @@ public final class ServerApp extends Application {
         navigator.showDashboard(
                 session,
                 this::logout,
-                networkRuntime == null ? null : networkRuntime.getMachineRegistry(),
+                networkRuntime == null
+                        ? null : networkRuntime.getMachineRegistry(),
                 jdbi == null ? null : new AccountManagementService(jdbi),
-                networkRuntime == null ? null : networkRuntime.getLockGateway());
+                networkRuntime == null
+                        ? null : networkRuntime.getLockGateway(),
+                networkRuntime == null
+                        ? null : networkRuntime.getProjectionGateway());
     }
 
     private void logout() {
         if (currentSession != null) {
+            if (networkRuntime != null) {
+                networkRuntime.getProjectionGateway()
+                        .ownerLoggedOut(currentSession.sessionId());
+            }
+
             loginSessions.close(currentSession.sessionId());
             LOG.info("Closed Server login session {} for {}",
                     currentSession.sessionId(), currentSession.username());

@@ -1,6 +1,8 @@
 package com.dau.labmanagement.client.model.net;
 
 import com.dau.labmanagement.shared.protocol.MessageType;
+import com.dau.labmanagement.client.model.projection.ClientProjectionController;
+import com.dau.labmanagement.shared.protocol.projection.ProjectionLossReport;
 import com.dau.labmanagement.shared.protocol.PortConstants;
 import com.dau.labmanagement.shared.protocol.ProtocolFrame;
 import com.dau.labmanagement.shared.protocol.ProtocolVersion;
@@ -68,6 +70,28 @@ public final class ClientNetworkRuntime implements AutoCloseable {
     private volatile TcpClient tcpClient;
     private volatile HeartbeatMonitor heartbeatMonitor;
     private volatile ClientMessageDispatcher dispatcher;
+
+    private volatile Consumer<Boolean> projectionFocusConsumer =
+            active -> { };
+
+    private volatile Consumer<byte[]> projectionFrameConsumer =
+            frame -> { };
+
+    public void setProjectionCallbacks(
+            Consumer<Boolean> focusConsumer,
+            Consumer<byte[]> frameConsumer
+    ) {
+        if (running.get()) {
+            throw new IllegalStateException(
+                    "Configure projection callbacks before starting");
+        }
+
+        projectionFocusConsumer =
+                Objects.requireNonNull(focusConsumer);
+
+        projectionFrameConsumer =
+                Objects.requireNonNull(frameConsumer);
+    }
 
     private volatile BiConsumer<Boolean, String> lockOverlay =
             (locked, message) -> {
@@ -173,6 +197,23 @@ public final class ClientNetworkRuntime implements AutoCloseable {
                 if (!running.get()) {
                     return;
                 }
+                ClientProjectionController projection =
+                        new ClientProjectionController(
+                                address,
+                                socket.getLocalAddress(),
+                                active -> {
+                                    if (tcpClient == establishedClient) {
+                                        projectionFocusConsumer.accept(active);
+                                    }
+                                },
+                                frame -> {
+                                    if (tcpClient == establishedClient) {
+                                        projectionFrameConsumer.accept(frame);
+                                    }
+                                },
+                                report -> sendProjectionReport(
+                                        establishedClient, report),
+                                statusConsumer);
                 ClientLockState connectionLockState =
                         new ClientLockState(lockOverlay);
 
@@ -180,6 +221,7 @@ public final class ClientNetworkRuntime implements AutoCloseable {
                         new ClientMessageDispatcher(
                                 establishedClient,
                                 connectionLockState,
+                                projection,
                                 () -> onConnectionLost(
                                         establishedClient));
 
@@ -210,6 +252,25 @@ public final class ClientNetworkRuntime implements AutoCloseable {
         }
     }
 
+    private void sendProjectionReport(
+            TcpClient expectedClient,
+            ProjectionLossReport report
+    ) {
+        if (tcpClient != expectedClient) {
+            return;
+        }
+
+        try {
+            expectedClient.send(new ProtocolFrame(
+                    MessageType.LOSS_REPORT,
+                    ProtocolVersion.CURRENT,
+                    OBJECT_MAPPER.valueToTree(report)));
+
+        } catch (IOException exception) {
+            onConnectionLost(expectedClient);
+        }
+    }
+
     private void onConnectionLost(TcpClient expectedClient) {
 
         synchronized (lifecycleLock) {
@@ -232,6 +293,7 @@ public final class ClientNetworkRuntime implements AutoCloseable {
             }
 
             closeQuietly(expectedClient);
+            projectionFocusConsumer.accept(false);
         }
 
         if (running.get()) {
@@ -325,8 +387,6 @@ public final class ClientNetworkRuntime implements AutoCloseable {
         }
     }
 
-
-
     private static String resolveHostname() {
         try {
             return InetAddress.getLocalHost().getHostName();
@@ -375,6 +435,8 @@ public final class ClientNetworkRuntime implements AutoCloseable {
             client = tcpClient;
             tcpClient = null;
         }
+
+        projectionFocusConsumer.accept(false);
 
         if (listener != null) {
             listener.close();
