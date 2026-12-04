@@ -9,6 +9,7 @@ import com.dau.labmanagement.server.model.service.AccountManagementService;
 import com.dau.labmanagement.server.model.service.LoginService;
 import com.dau.labmanagement.server.model.service.LoginSession;
 import com.dau.labmanagement.server.model.service.SubmissionService;
+import com.dau.labmanagement.server.model.service.RecordingManagementService;
 import com.dau.labmanagement.server.model.service.LoginSessionRegistry;
 import com.dau.labmanagement.server.model.service.dashboard.DashboardDatabaseService;
 import com.dau.labmanagement.server.network.ServerNetworkRuntime;
@@ -37,6 +38,7 @@ public final class ServerApp extends Application {
     private Jdbi jdbi;
     private ServerNetworkRuntime networkRuntime;
     private DashboardDatabaseService dashboardDatabaseService;
+    private RecordingManagementService recordingManagementService;
     private LoginSessionRegistry loginSessions;
     private LoginService loginService = LoginService.unavailable();
     private ServerNavigator navigator;
@@ -48,6 +50,8 @@ public final class ServerApp extends Application {
         loginService = bootstrapDatabase();
 
         if (jdbi != null) {
+            recordingManagementService = new RecordingManagementService(jdbi);
+            recordingManagementService.start();
             networkRuntime = new ServerNetworkRuntime(jdbi, loginSessions);
             try {
                 networkRuntime.start();
@@ -73,6 +77,9 @@ public final class ServerApp extends Application {
         }
         if (dashboardDatabaseService != null) {
             dashboardDatabaseService.close();
+        }
+        if (recordingManagementService != null) {
+            recordingManagementService.close();
         }
 
         IOException closeFailure = null;
@@ -127,6 +134,7 @@ public final class ServerApp extends Application {
                 networkRuntime == null
                         ? null
                         : networkRuntime.getLiveViewService());
+        navigator.setRecordingManagementService(recordingManagementService);
 
         navigator.showDashboard(
                 session,

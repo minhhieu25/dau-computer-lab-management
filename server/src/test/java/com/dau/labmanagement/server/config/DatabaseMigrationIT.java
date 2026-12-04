@@ -25,7 +25,7 @@ class DatabaseMigrationIT {
 
     private static final List<String> ALL_TABLES = List.of(
             "app_user", "machine", "system_setting", "student_session", "submission_session",
-            "recording_file", "recording_log", "submission", "submission_file");
+            "recording_file", "recording_log", "submission", "submission_file", "app_setting");
 
     /** FK constraints in V1__schema.sql. */
     private static final int EXPECTED_FOREIGN_KEYS = 12;
@@ -38,8 +38,8 @@ class DatabaseMigrationIT {
         try (EmbeddedPostgres postgres = EmbeddedPostgres.builder().start()) {
             DataSource dataSource = postgres.getPostgresDatabase();
 
-            assertEquals(2, DatabaseMigrator.migrate(dataSource, "classpath:db/migration"),
-                    "V1__schema.sql and V2__seed.sql must both apply");
+            assertEquals(3, DatabaseMigrator.migrate(dataSource, "classpath:db/migration"),
+                    "V1__schema.sql, V2__seed.sql and V3__recording_settings.sql must all apply");
             assertEquals(0, DatabaseMigrator.migrate(dataSource, "classpath:db/migration"),
                     "re-running migrations must be a no-op (Flyway idempotency)");
 
