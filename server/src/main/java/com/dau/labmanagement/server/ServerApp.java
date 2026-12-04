@@ -10,6 +10,7 @@ import com.dau.labmanagement.server.model.service.LoginService;
 import com.dau.labmanagement.server.model.service.LoginSession;
 import com.dau.labmanagement.server.model.service.SubmissionService;
 import com.dau.labmanagement.server.model.service.LoginSessionRegistry;
+import com.dau.labmanagement.server.model.service.recording.TeacherRecordingService;
 import com.dau.labmanagement.server.model.service.dashboard.DashboardDatabaseService;
 import com.dau.labmanagement.server.network.ServerNetworkRuntime;
 import com.dau.labmanagement.server.view.ServerNavigator;
@@ -21,6 +22,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
+import java.nio.file.Path;
 
 /**
  * Entry point of the PC Server (teacher/admin desktop application).
@@ -123,6 +125,20 @@ public final class ServerApp extends Application {
     private void onLoginSuccess(LoginSession session) {
         currentSession = session;
 
+        String recordingRoot = System.getenv("RECORDING_ROOT");
+
+        if (recordingRoot == null || recordingRoot.isBlank()) {
+            recordingRoot = "Recordings";
+        }
+
+        navigator.setTeacherRecordingService(
+                jdbi == null
+                        ? null
+                        : new TeacherRecordingService(
+                                jdbi,
+                                loginSessions,
+                                Path.of(recordingRoot)));
+
         navigator.setLiveViewService(
                 networkRuntime == null
                         ? null
@@ -152,6 +168,7 @@ public final class ServerApp extends Application {
         }
 
         navigator.setLiveViewService(null);
+        navigator.setTeacherRecordingService(null);
 
         if (currentSession != null) {
             if (networkRuntime != null) {

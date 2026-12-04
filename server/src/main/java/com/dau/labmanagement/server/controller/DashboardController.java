@@ -3,6 +3,7 @@ package com.dau.labmanagement.server.controller;
 import com.dau.labmanagement.server.model.entity.UserRole;
 import com.dau.labmanagement.server.model.service.AccountManagementService;
 import com.dau.labmanagement.server.model.service.LoginSession;
+import com.dau.labmanagement.server.model.service.recording.TeacherRecordingService;
 import com.dau.labmanagement.server.model.service.SubmissionService;
 import com.dau.labmanagement.server.model.service.filedistribution.FileDistributionService;
 import com.dau.labmanagement.server.model.service.authorization.RolePermissionService;
@@ -79,6 +80,12 @@ public final class DashboardController {
     private ClassroomLockGateway lockGateway;
     private AccountManagementService accountManagementService;
     private SubmissionService submissionService;
+    private TeacherRecordingService teacherRecordingService;
+
+    public void setTeacherRecordingService(
+            TeacherRecordingService service) {
+        this.teacherRecordingService = service;
+    }
 
     public void setLockGateway(ClassroomLockGateway lockGateway) {
         this.lockGateway = lockGateway;
@@ -245,6 +252,20 @@ public final class DashboardController {
                             feature.getDescription());
 
             case LIVE_VIEW -> showLiveView();
+
+            case PERSONAL_RECORDINGS -> {
+                if (teacherRecordingService == null) {
+                    showUnavailable(
+                            feature.getTitle(),
+                            "Kho ghi hình chưa sẵn sàng. "
+                                    + "Hãy kiểm tra cơ sở dữ liệu.");
+                } else {
+                    contentOutlet.getChildren().setAll(
+                            new TeacherRecordingsView(
+                                    session,
+                                    teacherRecordingService));
+                }
+            }
 
             case FILE_DISTRIBUTION ->
                     showFileDistribution(
