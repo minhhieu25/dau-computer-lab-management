@@ -5,6 +5,7 @@ import com.dau.labmanagement.server.model.service.AccountManagementService;
 import com.dau.labmanagement.server.model.service.LoginSession;
 import com.dau.labmanagement.server.model.service.recording.TeacherRecordingService;
 import com.dau.labmanagement.server.model.service.SubmissionService;
+import com.dau.labmanagement.server.model.service.recording.ScreenRecordingService;
 import com.dau.labmanagement.server.model.service.filedistribution.FileDistributionService;
 import com.dau.labmanagement.server.model.service.authorization.RolePermissionService;
 import com.dau.labmanagement.server.model.service.authorization.ServerFeature;
@@ -31,10 +32,15 @@ import java.util.Objects;
 public final class DashboardController {
 
     private com.dau.labmanagement.server.model.service.liveview.LiveViewService liveViewService;
+    private ScreenRecordingService screenRecordingService;
 
     public void setLiveViewService(
             com.dau.labmanagement.server.model.service.liveview.LiveViewService service) {
         this.liveViewService = service;
+    }
+
+    public void setScreenRecordingService(ScreenRecordingService service) {
+        this.screenRecordingService = service;
     }
 
     private void showLiveView() {
@@ -51,7 +57,7 @@ public final class DashboardController {
 
         contentOutlet.getChildren().setAll(
                 new com.dau.labmanagement.server.view.LiveViewPage(
-                        machineRegistry, liveViewService));
+                        machineRegistry, liveViewService, session, screenRecordingService));
     }
 
     @FXML private Label identityLabel;

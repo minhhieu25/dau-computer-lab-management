@@ -16,6 +16,9 @@ import java.util.concurrent.CompletableFuture;
 public final class MonitoringWarning {
 
     private Stage warningStage;
+    private Label titleLabel;
+    private Label descriptionLabel;
+    private volatile boolean recordingActive;
 
     public CompletableFuture<Void> show() {
         CompletableFuture<Void> result =
@@ -27,23 +30,21 @@ public final class MonitoringWarning {
                     warningStage = new Stage(
                             StageStyle.UNDECORATED);
 
-                    Label title = new Label(
-                            "ĐANG BỊ GIÁM SÁT MÀN HÌNH");
+                    titleLabel = new Label();
 
-                    title.setStyle(
+                    titleLabel.setStyle(
                             "-fx-text-fill: white;"
                             + "-fx-font-size: 14px;"
                             + "-fx-font-weight: bold;");
 
-                    Label description = new Label(
-                            "Giảng viên đang xem màn hình của bạn.");
+                    descriptionLabel = new Label();
 
-                    description.setStyle(
+                    descriptionLabel.setStyle(
                             "-fx-text-fill: white;"
                             + "-fx-font-size: 12px;");
 
                     VBox panel = new VBox(
-                            5, title, description);
+                            5, titleLabel, descriptionLabel);
 
                     panel.setPadding(new Insets(12, 18, 12, 18));
                     panel.setAlignment(Pos.CENTER);
@@ -59,6 +60,7 @@ public final class MonitoringWarning {
                             event -> event.consume());
                 }
 
+                updateMessage();
                 warningStage.show();
                 warningStage.sizeToScene();
 
@@ -88,6 +90,26 @@ public final class MonitoringWarning {
                 warningStage.hide();
             }
         });
+    }
+
+    public void setRecordingActive(boolean recordingActive) {
+        this.recordingActive = recordingActive;
+        runOnFx(this::updateMessage);
+    }
+
+    private void updateMessage() {
+        if (titleLabel == null || descriptionLabel == null) {
+            return;
+        }
+        titleLabel.setText(recordingActive
+                ? "ĐANG GHI HÌNH MÀN HÌNH"
+                : "ĐANG BỊ GIÁM SÁT MÀN HÌNH");
+        descriptionLabel.setText(recordingActive
+                ? "Giảng viên đang xem và ghi lại màn hình của bạn."
+                : "Giảng viên đang xem màn hình của bạn.");
+        if (warningStage != null && warningStage.isShowing()) {
+            warningStage.sizeToScene();
+        }
     }
 
     private static void runOnFx(Runnable action) {

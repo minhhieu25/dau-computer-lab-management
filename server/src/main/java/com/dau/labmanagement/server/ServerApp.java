@@ -9,6 +9,7 @@ import com.dau.labmanagement.server.model.service.AccountManagementService;
 import com.dau.labmanagement.server.model.service.LoginService;
 import com.dau.labmanagement.server.model.service.LoginSession;
 import com.dau.labmanagement.server.model.service.SubmissionService;
+import com.dau.labmanagement.server.model.service.recording.ScreenRecordingService;
 import com.dau.labmanagement.server.model.service.LoginSessionRegistry;
 import com.dau.labmanagement.server.model.service.recording.TeacherRecordingService;
 import com.dau.labmanagement.server.model.service.dashboard.DashboardDatabaseService;
@@ -43,6 +44,7 @@ public final class ServerApp extends Application {
     private LoginService loginService = LoginService.unavailable();
     private ServerNavigator navigator;
     private LoginSession currentSession;
+    private ScreenRecordingService screenRecordingService;
 
     @Override
     public void start(Stage stage) {
@@ -78,11 +80,22 @@ public final class ServerApp extends Application {
         }
 
         IOException closeFailure = null;
+        if (screenRecordingService != null) {
+            try {
+                screenRecordingService.stopActive();
+            } catch (IOException exception) {
+                closeFailure = exception;
+            }
+        }
         if (networkRuntime != null) {
             try {
                 networkRuntime.close();
             } catch (IOException exception) {
-                closeFailure = exception;
+                if (closeFailure == null) {
+                    closeFailure = exception;
+                } else {
+                    closeFailure.addSuppressed(exception);
+                }
             }
         }
         if (dataSource != null) {
@@ -124,6 +137,10 @@ public final class ServerApp extends Application {
 
     private void onLoginSuccess(LoginSession session) {
         currentSession = session;
+        screenRecordingService = jdbi == null || networkRuntime == null
+                ? null
+                : new ScreenRecordingService(
+                        jdbi, networkRuntime.getConnectionRegistry());
 
         String recordingRoot = System.getenv("RECORDING_ROOT");
 
@@ -143,6 +160,7 @@ public final class ServerApp extends Application {
                 networkRuntime == null
                         ? null
                         : networkRuntime.getLiveViewService());
+        navigator.setScreenRecordingService(screenRecordingService);
 
         navigator.showDashboard(
                 session,

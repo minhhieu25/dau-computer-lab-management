@@ -7,6 +7,7 @@ import com.dau.labmanagement.server.model.service.LoginService;
 import com.dau.labmanagement.server.model.service.LoginSession;
 import com.dau.labmanagement.server.model.service.recording.TeacherRecordingService;
 import com.dau.labmanagement.server.model.service.SubmissionService;
+import com.dau.labmanagement.server.model.service.recording.ScreenRecordingService;
 import com.dau.labmanagement.server.model.service.AccountManagementService;
 import com.dau.labmanagement.server.model.service.dashboard.MachineSessionRegistry;
 import com.dau.labmanagement.server.model.service.filedistribution.FileDistributionService;
@@ -31,6 +32,7 @@ import java.util.function.Consumer;
 public final class ServerNavigator {
 
     private com.dau.labmanagement.server.model.service.liveview.LiveViewService liveViewService;
+    private ScreenRecordingService screenRecordingService;
 
     public void setLiveViewService(
             com.dau.labmanagement.server.model.service.liveview.LiveViewService service) {
@@ -42,6 +44,10 @@ public final class ServerNavigator {
     public void setTeacherRecordingService(
             TeacherRecordingService service) {
         this.teacherRecordingService = service;
+    }
+
+    public void setScreenRecordingService(ScreenRecordingService service) {
+        this.screenRecordingService = service;
     }
 
     private static final String LOGIN_VIEW = "/fxml/login.fxml";
@@ -183,6 +189,7 @@ public final class ServerNavigator {
         view.controller().setSubmissionService(submissionService);
         view.controller().setFileDistributionService(fileDistributionService);
         view.controller().setLiveViewService(liveViewService);
+        view.controller().setScreenRecordingService(screenRecordingService);
         view.controller().setProjectionGateway(projectionGateway);
         view.controller().setAccountManagementService(accountManagementService);
         view.controller().setTeacherRecordingService(teacherRecordingService);
