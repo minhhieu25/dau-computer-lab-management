@@ -8,6 +8,8 @@ dependencies {
 
     implementation(libs.jdbi3.core)
     implementation(libs.jdbi3.sqlobject)
+    implementation(libs.jcodec)
+    implementation(libs.jcodec.javase)
     implementation(libs.hikari)
     implementation(libs.flyway.core)
     implementation(libs.flyway.postgres)
@@ -21,7 +23,7 @@ dependencies {
     testRuntimeOnly(libs.junit.platform.launcher)
 }
 
-val javafxModules = listOf("javafx.controls", "javafx.fxml", "javafx.swing")
+val javafxModules = listOf("javafx.controls", "javafx.fxml", "javafx.swing", "javafx.media")
 
 javafx {
     version = libs.versions.javafx.runtime.get()

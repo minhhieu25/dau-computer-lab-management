@@ -5,6 +5,9 @@ import com.dau.labmanagement.server.model.service.dashboard.MachineSnapshot;
 import com.dau.labmanagement.server.model.service.dashboard.MachineStatus;
 import com.dau.labmanagement.server.model.service.liveview.LiveViewService;
 import com.dau.labmanagement.server.model.service.liveview.LiveViewMetrics;
+import com.dau.labmanagement.server.model.service.LoginSession;
+import com.dau.labmanagement.server.model.service.recording.ScreenRecordingService;
+import com.dau.labmanagement.server.model.service.recording.ScreenRecordingService.RecordingSession;
 
 import javafx.animation.KeyFrame;
 import javafx.animation.Timeline;
@@ -17,13 +20,20 @@ import javafx.scene.layout.*;
 import javafx.util.Duration;
 
 import java.io.ByteArrayInputStream;
+import java.io.IOException;
 import java.util.Locale;
 import java.util.Objects;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 public final class LiveViewPage extends VBox {
 
+    private static final Logger LOG = LoggerFactory.getLogger(LiveViewPage.class);
+
     private final MachineSessionRegistry registry;
     private final LiveViewService service;
+    private final LoginSession teacher;
+    private final ScreenRecordingService recordingService;
 
     private final ListView<MachineSnapshot> machines =
             new ListView<>();
@@ -51,17 +61,37 @@ public final class LiveViewPage extends VBox {
     private final Button stop =
             new Button("Dừng giám sát");
 
+    private final Button startRecording =
+            new Button("Bắt đầu ghi hình");
+
+    private final Button stopRecording =
+            new Button("Dừng ghi hình");
+
+    private final Label recordingStatus =
+            new Label("Chưa ghi hình");
+
     private final Timeline frameTimer;
     private final Timeline machineTimer;
 
     private byte[] displayedFrame;
+    private RecordingSession recording;
 
     public LiveViewPage(
             MachineSessionRegistry registry,
             LiveViewService service) {
+        this(registry, service, null, null);
+    }
+
+    public LiveViewPage(
+            MachineSessionRegistry registry,
+            LiveViewService service,
+            LoginSession teacher,
+            ScreenRecordingService recordingService) {
 
         this.registry = Objects.requireNonNull(registry);
         this.service = Objects.requireNonNull(service);
+        this.teacher = teacher;
+        this.recordingService = recordingService;
 
         setSpacing(14);
         setPadding(new Insets(16));
@@ -87,6 +117,8 @@ public final class LiveViewPage extends VBox {
 
         start.setOnAction(event -> startMonitoring());
         stop.setOnAction(event -> stopMonitoring());
+        startRecording.setOnAction(event -> startRecording());
+        stopRecording.setOnAction(event -> stopRecording(true));
 
         search.textProperty().addListener(
                 (observable, oldValue, newValue) ->
@@ -253,9 +285,18 @@ public final class LiveViewPage extends VBox {
                 + "-fx-font-weight: bold;");
 
         HBox actions = new HBox(10, start, stop);
+        startRecording.setStyle(
+                "-fx-background-color: #7F1D1D;"
+                + "-fx-text-fill: white;"
+                + "-fx-font-weight: bold;");
+        stopRecording.setStyle(
+                "-fx-background-color: #475569;"
+                + "-fx-text-fill: white;");
+        HBox recordingActions = new HBox(10, startRecording, stopRecording, recordingStatus);
+        recordingActions.setAlignment(Pos.CENTER_LEFT);
 
         VBox panel = new VBox(
-                12, header, screen, metrics, actions);
+                12, header, screen, metrics, actions, recordingActions);
 
         HBox.setHgrow(panel, Priority.ALWAYS);
 
@@ -329,6 +370,7 @@ public final class LiveViewPage extends VBox {
                                     != MachineStatus.OFFLINE);
 
             if (!available) {
+                stopRecording(false);
                 stopMonitoring();
                 status.setText("Máy đã mất kết nối");
             }
@@ -393,6 +435,7 @@ public final class LiveViewPage extends VBox {
 
     private void stopMonitoring() {
 
+        stopRecording(false);
         service.stopMonitoring();
 
         clearPreview();
@@ -407,6 +450,7 @@ public final class LiveViewPage extends VBox {
 
         if (service.selectedClientId() == null) {
 
+            stopRecording(false);
             if (displayedFrame != null) {
                 clearPreview();
                 status.setText("Đã ngắt luồng giám sát");
@@ -417,6 +461,16 @@ public final class LiveViewPage extends VBox {
         }
 
         byte[] jpeg = service.latestFrame();
+
+        if (recording != null && jpeg != null) {
+            try {
+                recordingService.appendFrame(recording, jpeg);
+            } catch (IOException | RuntimeException exception) {
+                LOG.error("Recording frame could not be written.", exception);
+                stopRecording(true);
+                showRecordingError(exception.getMessage());
+            }
+        }
 
         if (jpeg != null
                 && !java.util.Arrays.equals(
@@ -462,13 +516,66 @@ public final class LiveViewPage extends VBox {
 
         MachineSnapshot selected =
                 machines.getSelectionModel().getSelectedItem();
+        String activeClientId = service.selectedClientId();
+        boolean streamMatchesSelection = selected != null
+                && selected.clientId().equals(activeClientId);
 
         start.setDisable(
                 selected == null
                 || selected.status() == MachineStatus.OFFLINE);
 
-        stop.setDisable(
-                service.selectedClientId() == null);
+        stop.setDisable(activeClientId == null);
+        startRecording.setDisable(recordingService == null
+                || teacher == null
+                || !streamMatchesSelection
+                || service.latestFrame() == null
+                || recording != null);
+        stopRecording.setDisable(recording == null);
+    }
+
+    private void startRecording() {
+        String clientId = service.selectedClientId();
+        if (recordingService == null || teacher == null || clientId == null
+                || service.latestFrame() == null) {
+            return;
+        }
+        try {
+            recording = recordingService.start(teacher, clientId);
+            recordingStatus.setText("ĐANG GHI HÌNH · 854×480 · 5 FPS");
+        } catch (IOException | RuntimeException exception) {
+            recordingStatus.setText("Không thể bắt đầu ghi hình.");
+            showRecordingError(exception.getMessage());
+        }
+        updateButtons();
+    }
+
+    private void stopRecording(boolean showError) {
+        RecordingSession active = recording;
+        if (active == null) {
+            return;
+        }
+        recording = null;
+        try {
+            var path = recordingService.stop(active);
+            recordingStatus.setText("Đã lưu: " + path.getFileName());
+        } catch (IOException | RuntimeException exception) {
+            LOG.error("Could not finalize screen recording {}.", active.recordingId(), exception);
+            recordingStatus.setText("Ghi hình thất bại.");
+            if (showError) {
+                showRecordingError(exception.getMessage());
+            }
+        }
+        updateButtons();
+    }
+
+    private void showRecordingError(String message) {
+        Alert alert = new Alert(Alert.AlertType.ERROR);
+        alert.setTitle("Ghi hình");
+        alert.setHeaderText("Không thể hoàn tất ghi hình màn hình");
+        alert.setContentText(message == null || message.isBlank()
+                ? "Đã xảy ra lỗi khi lưu video MP4."
+                : message);
+        alert.show();
     }
 
     public void dispose() {
@@ -476,6 +583,7 @@ public final class LiveViewPage extends VBox {
         frameTimer.stop();
         machineTimer.stop();
 
+        stopRecording(false);
         service.stopMonitoring();
         clearPreview();
     }

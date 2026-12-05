@@ -1,4 +1,4 @@
--- SC-013: admin-configurable retention period for recording files (BR-10).
+-- V4 / SC-013: admin-configurable retention period for recording files (BR-10).
 CREATE TABLE app_setting (
     setting_key   VARCHAR(100) NOT NULL,
     setting_value VARCHAR(255) NOT NULL,

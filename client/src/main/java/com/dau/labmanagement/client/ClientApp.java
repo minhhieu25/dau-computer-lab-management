@@ -34,6 +34,8 @@ public final class ClientApp extends Application {
         networkRuntime.setMonitoringWarning(
                 monitoringWarning::show,
                 monitoringWarning::hide);
+        networkRuntime.setRecordingStatusConsumer(
+                monitoringWarning::setRecordingActive);
 
         StackPane shell = new StackPane(root);
 

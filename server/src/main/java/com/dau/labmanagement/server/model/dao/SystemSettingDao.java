@@ -1,6 +1,7 @@
 package com.dau.labmanagement.server.model.dao;
 
 import com.dau.labmanagement.server.model.entity.SystemSettingRow;
+import org.jdbi.v3.sqlobject.config.RegisterConstructorMapper;
 import org.jdbi.v3.sqlobject.customizer.Bind;
 import org.jdbi.v3.sqlobject.statement.SqlQuery;
 import org.jdbi.v3.sqlobject.statement.SqlUpdate;
@@ -10,6 +11,7 @@ import java.util.Optional;
 /**
  * DAO for the {@code system_setting} singleton table (row 1, created by V2__seed.sql).
  */
+@RegisterConstructorMapper(SystemSettingRow.class)
 public interface SystemSettingDao {
 
     @SqlQuery("""
