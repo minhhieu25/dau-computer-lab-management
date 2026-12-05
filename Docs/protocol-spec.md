@@ -104,6 +104,14 @@ only accepts active student accounts. `LOGIN_ACK` then returns either
 `REJECTED` with a generic authentication error. A rejected login does not close
 the TCP session or change the machine's Online state.
 
+### Screen recording (SC-009)
+
+When a teacher starts or stops recording the selected live-view stream, the
+Server sends `REC_START` or `REC_STOP` to that authenticated Client over TCP.
+Both messages carry the same positive `recordingFileId` identifying the
+recording. The Client uses these messages to show or clear its recording
+warning; the video itself continues to use the live-view stream.
+
 ### Submission collection (SC-011)
 
 After the teacher starts a collection, the Server sends `COLLECT_START` to each
@@ -149,6 +157,6 @@ of this state.
 ## 8. Scope and compatibility
 
 Version 1 implements stable message codes, typed DTOs for discovery/session/
-heartbeat and submission collection, TCP framing, and UDP control framing.
-Login, classroom control, file transfer, projection video, and screen
-streaming are implemented by their respective feature tasks.
+heartbeat, screen recording, and submission collection, TCP framing, and UDP
+control framing. Login, classroom control, file transfer, projection video, and
+screen streaming are implemented by their respective feature tasks.

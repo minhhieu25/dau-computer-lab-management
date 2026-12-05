@@ -8,6 +8,8 @@ dependencies {
 
     implementation(libs.jdbi3.core)
     implementation(libs.jdbi3.sqlobject)
+    implementation(libs.jcodec)
+    implementation(libs.jcodec.javase)
     implementation(libs.hikari)
     implementation(libs.flyway.core)
     implementation(libs.flyway.postgres)
