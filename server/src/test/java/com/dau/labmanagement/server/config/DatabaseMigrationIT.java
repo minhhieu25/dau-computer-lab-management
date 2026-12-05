@@ -16,16 +16,16 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Integration test for FND-02: runs the real Flyway migrations on an
+ * Integration test for FND-02: runs the real V1-V4 Flyway migrations on an
  * embedded PostgreSQL (Zonky — no Docker, no external database) and asserts
- * the schema contract: 9 tables, all FK constraints, all basic indexes and
+ * the schema contract: 10 tables, all FK constraints, all basic indexes and
  * the seed admin account.
  */
 class DatabaseMigrationIT {
 
     private static final List<String> ALL_TABLES = List.of(
             "app_user", "machine", "system_setting", "student_session", "submission_session",
-            "recording_file", "recording_log", "submission", "submission_file");
+            "recording_file", "recording_log", "submission", "submission_file", "app_setting");
 
     /** FK constraints in V1__schema.sql. */
     private static final int EXPECTED_FOREIGN_KEYS = 12;
@@ -38,8 +38,8 @@ class DatabaseMigrationIT {
         try (EmbeddedPostgres postgres = EmbeddedPostgres.builder().start()) {
             DataSource dataSource = postgres.getPostgresDatabase();
 
-            assertEquals(3, DatabaseMigrator.migrate(dataSource, "classpath:db/migration"),
-                    "All schema and seed migrations must apply");
+            assertEquals(4, DatabaseMigrator.migrate(dataSource, "classpath:db/migration"),
+                    "V1-V3 schema/seed migrations and V4 recording settings must all apply");
             assertEquals(0, DatabaseMigrator.migrate(dataSource, "classpath:db/migration"),
                     "re-running migrations must be a no-op (Flyway idempotency)");
 

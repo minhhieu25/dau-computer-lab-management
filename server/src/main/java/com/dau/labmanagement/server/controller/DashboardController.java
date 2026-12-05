@@ -86,6 +86,7 @@ public final class DashboardController {
     private ClassroomLockGateway lockGateway;
     private AccountManagementService accountManagementService;
     private SubmissionService submissionService;
+    private com.dau.labmanagement.server.model.service.RecordingManagementService recordingManagementService;
     private TeacherRecordingService teacherRecordingService;
 
     public void setTeacherRecordingService(
@@ -139,6 +140,11 @@ public final class DashboardController {
 
     public void setAccountManagementService(AccountManagementService service) {
         this.accountManagementService = service;
+    }
+
+    public void setRecordingManagementService(
+            com.dau.labmanagement.server.model.service.RecordingManagementService service) {
+        this.recordingManagementService = service;
     }
 
     /** Returns the active session, or null before {@link #setSession(LoginSession)}. */
@@ -249,6 +255,18 @@ public final class DashboardController {
                 } else {
                     contentOutlet.getChildren().setAll(
                             new AccountManagementView(session, accountManagementService));
+                }
+            }
+
+            case RECORDING_ADMINISTRATION -> {
+                if (recordingManagementService == null) {
+                    showUnavailable(
+                            feature.getTitle(),
+                            "Không có dịch vụ quản lý bản ghi. "
+                                    + "Hãy kiểm tra kết nối cơ sở dữ liệu.");
+                } else {
+                    contentOutlet.getChildren().setAll(
+                            new RecordingManagementView(session, recordingManagementService));
                 }
             }
 

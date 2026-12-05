@@ -1,6 +1,7 @@
 package com.dau.labmanagement.server.model.service.recording;
 
 import com.dau.labmanagement.server.model.dao.MachineDao;
+import com.dau.labmanagement.server.model.dao.SettingDao;
 import com.dau.labmanagement.server.model.dao.StudentSessionDao;
 import com.dau.labmanagement.server.model.dao.UserDao;
 import com.dau.labmanagement.server.model.entity.UserRole;
@@ -43,6 +44,8 @@ class ScreenRecordingServiceTest {
         try (LoginTestDatabase database = LoginTestDatabase.start();
              SocketPair sockets = socketPair()) {
             Jdbi jdbi = database.jdbi();
+            jdbi.useExtension(SettingDao.class,
+                    dao -> dao.upsert("recording.retention_days", "45"));
             UUID clientId = UUID.randomUUID();
             long studentUserId = jdbi.withExtension(
                     UserDao.class, dao -> dao.findActiveByUsername("sv01").orElseThrow().userId());
@@ -102,7 +105,8 @@ class ScreenRecordingServiceTest {
                     .one());
             assertEquals("stored", metadata.status());
             assertEquals(file.toString(), metadata.filePath());
-            assertTrue(metadata.expiresAt().isAfter(recording.startedAt()));
+            assertTrue(metadata.expiresAt().isAfter(recording.startedAt().plusDays(44)));
+            assertTrue(metadata.expiresAt().isBefore(recording.startedAt().plusDays(46)));
             assertEquals(Files.size(file), metadata.fileSizeBytes());
             int logCount = jdbi.withHandle(handle -> handle.createQuery("""
                     SELECT count(*) FROM recording_log

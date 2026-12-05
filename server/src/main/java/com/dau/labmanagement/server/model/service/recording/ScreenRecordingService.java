@@ -3,8 +3,8 @@ package com.dau.labmanagement.server.model.service.recording;
 import com.dau.labmanagement.server.model.dao.MachineDao;
 import com.dau.labmanagement.server.model.dao.RecordingFileDao;
 import com.dau.labmanagement.server.model.dao.RecordingLogDao;
+import com.dau.labmanagement.server.model.dao.SettingDao;
 import com.dau.labmanagement.server.model.dao.StudentSessionDao;
-import com.dau.labmanagement.server.model.dao.SystemSettingDao;
 import com.dau.labmanagement.server.model.dao.UserDao;
 import com.dau.labmanagement.server.model.entity.MachineRow;
 import com.dau.labmanagement.server.model.entity.StudentSessionRow;
@@ -48,6 +48,8 @@ public final class ScreenRecordingService {
     public static final int FPS = 5;
 
     private static final long FRAME_INTERVAL_NANOS = TimeUnit.SECONDS.toNanos(1) / FPS;
+    private static final String RETENTION_SETTING_KEY = "recording.retention_days";
+    private static final int MAX_RETENTION_DAYS = 3650;
     private static final byte[] END_OF_STREAM = new byte[0];
     private static final ObjectMapper MAPPER = new ObjectMapper();
     private static final DateTimeFormatter FILE_TIMESTAMP =
@@ -107,11 +109,7 @@ public final class ScreenRecordingService {
                         .orElseThrow(() -> new IOException("Client is not authenticated as the active student."));
 
         OffsetDateTime startedAt = OffsetDateTime.now();
-        int retentionDays = jdbi.withExtension(
-                SystemSettingDao.class,
-                dao -> dao.findSettings().orElseThrow(
-                        () -> new IllegalStateException("Recording retention setting is unavailable."))
-                        .retentionDays());
+        int retentionDays = recordingRetentionDays();
         OffsetDateTime expiresAt = startedAt.plusDays(retentionDays);
         String fileName = safe(teacher.username()) + "_" + safe(studentId) + "_"
                 + FILE_TIMESTAMP.format(startedAt) + "_" + UUID.randomUUID() + ".mp4";
@@ -234,6 +232,24 @@ public final class ScreenRecordingService {
             handle.attach(RecordingLogDao.class).insert(userId, recordingId, "stop_failed");
             return null;
         });
+    }
+
+    private int recordingRetentionDays() {
+        String value = jdbi.withExtension(
+                SettingDao.class,
+                dao -> dao.findValue(RETENTION_SETTING_KEY).orElseThrow(
+                        () -> new IllegalStateException(
+                                "Recording retention setting is unavailable.")));
+        final int days;
+        try {
+            days = Integer.parseInt(value);
+        } catch (NumberFormatException exception) {
+            throw new IllegalStateException("Recording retention setting is invalid.", exception);
+        }
+        if (days < 1 || days > MAX_RETENTION_DAYS) {
+            throw new IllegalStateException("Recording retention setting is outside the supported range.");
+        }
+        return days;
     }
 
     private static void sendStatus(

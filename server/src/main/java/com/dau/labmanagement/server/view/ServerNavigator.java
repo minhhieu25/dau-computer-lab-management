@@ -32,14 +32,19 @@ import java.util.function.Consumer;
 public final class ServerNavigator {
 
     private com.dau.labmanagement.server.model.service.liveview.LiveViewService liveViewService;
+    private com.dau.labmanagement.server.model.service.RecordingManagementService recordingManagementService;
     private ScreenRecordingService screenRecordingService;
+    private TeacherRecordingService teacherRecordingService;
 
     public void setLiveViewService(
             com.dau.labmanagement.server.model.service.liveview.LiveViewService service) {
         this.liveViewService = service;
     }
 
-    private TeacherRecordingService teacherRecordingService;
+    public void setRecordingManagementService(
+            com.dau.labmanagement.server.model.service.RecordingManagementService service) {
+        this.recordingManagementService = service;
+    }
 
     public void setTeacherRecordingService(
             TeacherRecordingService service) {
@@ -192,6 +197,7 @@ public final class ServerNavigator {
         view.controller().setScreenRecordingService(screenRecordingService);
         view.controller().setProjectionGateway(projectionGateway);
         view.controller().setAccountManagementService(accountManagementService);
+        view.controller().setRecordingManagementService(recordingManagementService);
         view.controller().setTeacherRecordingService(teacherRecordingService);
         view.controller().setSession(session);
         stage.setTitle("DAU Lab Management - Server · " + session.roleLabel());

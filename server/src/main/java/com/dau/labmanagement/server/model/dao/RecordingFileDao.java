@@ -1,6 +1,7 @@
 package com.dau.labmanagement.server.model.dao;
 
 import com.dau.labmanagement.server.model.entity.RecordingFileRow;
+import org.jdbi.v3.sqlobject.config.RegisterConstructorMapper;
 import org.jdbi.v3.sqlobject.customizer.Bind;
 import org.jdbi.v3.sqlobject.statement.SqlQuery;
 import org.jdbi.v3.sqlobject.statement.SqlUpdate;
@@ -13,7 +14,7 @@ import java.util.Optional;
  * DAO for the {@code recording_file} table (BR-07, BR-10): recordings are
  * stored only on the server; teachers see their own files, admins see all.
  */
-@org.jdbi.v3.sqlobject.config.RegisterConstructorMapper(com.dau.labmanagement.server.model.entity.RecordingFileRow.class)
+@RegisterConstructorMapper(RecordingFileRow.class)
 public interface RecordingFileDao {
 
     @SqlQuery("""
@@ -87,4 +88,16 @@ public interface RecordingFileDao {
             SET expires_at = :expiresAt
             WHERE recording_file_id = :recordingFileId""")
     int updateExpiresAt(@Bind("recordingFileId") long recordingFileId, @Bind("expiresAt") OffsetDateTime expiresAt);
+
+    @SqlUpdate("""
+            UPDATE recording_file
+            SET status = 'deleted'
+            WHERE recording_file_id = :recordingFileId AND status <> 'deleted'""")
+    int markDeleted(@Bind("recordingFileId") long recordingFileId);
+
+    @SqlUpdate("""
+            UPDATE recording_file
+            SET expires_at = started_at + make_interval(days => :retentionDays)
+            WHERE status <> 'deleted'""")
+    int updateExpiryForActive(@Bind("retentionDays") int retentionDays);
 }
