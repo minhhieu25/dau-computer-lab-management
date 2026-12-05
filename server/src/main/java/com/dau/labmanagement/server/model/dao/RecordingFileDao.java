@@ -13,6 +13,7 @@ import java.util.Optional;
  * DAO for the {@code recording_file} table (BR-07, BR-10): recordings are
  * stored only on the server; teachers see their own files, admins see all.
  */
+@org.jdbi.v3.sqlobject.config.RegisterConstructorMapper(com.dau.labmanagement.server.model.entity.RecordingFileRow.class)
 public interface RecordingFileDao {
 
     @SqlQuery("""
@@ -47,6 +48,21 @@ public interface RecordingFileDao {
             WHERE user_id = :userId
             ORDER BY started_at DESC""")
     List<RecordingFileRow> findByTeacher(@Bind("userId") long userId);
+
+    /**
+     * Finds a recording only when it belongs to the specified teacher.
+     */
+    @SqlQuery("""
+            SELECT recording_file_id, user_id, student_session_id,
+                   file_name, file_path, started_at, ended_at,
+                   file_size_bytes, status, expires_at
+            FROM recording_file
+            WHERE recording_file_id = :recordingFileId
+              AND user_id = :userId
+            """)
+    Optional<RecordingFileRow> findByIdAndTeacher(
+            @Bind("recordingFileId") long recordingFileId,
+            @Bind("userId") long userId);
 
     @SqlQuery("""
             SELECT recording_file_id, user_id, student_session_id, file_name, file_path,

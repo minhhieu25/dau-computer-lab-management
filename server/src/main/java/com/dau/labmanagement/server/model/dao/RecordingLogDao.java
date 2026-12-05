@@ -10,6 +10,7 @@ import java.util.List;
 /**
  * DAO for the {@code recording_log} table — audit log of sensitive actions (BR-10).
  */
+@org.jdbi.v3.sqlobject.config.RegisterConstructorMapper(com.dau.labmanagement.server.model.entity.RecordingLogRow.class)
 public interface RecordingLogDao {
 
     @SqlQuery("""

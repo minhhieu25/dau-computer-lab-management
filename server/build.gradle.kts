@@ -23,7 +23,7 @@ dependencies {
     testRuntimeOnly(libs.junit.platform.launcher)
 }
 
-val javafxModules = listOf("javafx.controls", "javafx.fxml", "javafx.swing")
+val javafxModules = listOf("javafx.controls", "javafx.fxml", "javafx.swing", "javafx.media")
 
 javafx {
     version = libs.versions.javafx.runtime.get()
