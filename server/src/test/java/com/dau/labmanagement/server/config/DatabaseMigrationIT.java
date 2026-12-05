@@ -16,7 +16,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Integration test for FND-02: runs the real V1/V2 migrations on an
+ * Integration test for FND-02: runs the real Flyway migrations on an
  * embedded PostgreSQL (Zonky — no Docker, no external database) and asserts
  * the schema contract: 9 tables, all FK constraints, all basic indexes and
  * the seed admin account.
@@ -38,8 +38,8 @@ class DatabaseMigrationIT {
         try (EmbeddedPostgres postgres = EmbeddedPostgres.builder().start()) {
             DataSource dataSource = postgres.getPostgresDatabase();
 
-            assertEquals(2, DatabaseMigrator.migrate(dataSource, "classpath:db/migration"),
-                    "V1__schema.sql and V2__seed.sql must both apply");
+            assertEquals(3, DatabaseMigrator.migrate(dataSource, "classpath:db/migration"),
+                    "All schema and seed migrations must apply");
             assertEquals(0, DatabaseMigrator.migrate(dataSource, "classpath:db/migration"),
                     "re-running migrations must be a no-op (Flyway idempotency)");
 

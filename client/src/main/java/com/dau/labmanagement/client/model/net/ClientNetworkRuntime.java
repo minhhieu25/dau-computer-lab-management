@@ -103,6 +103,11 @@ public final class ClientNetworkRuntime implements AutoCloseable {
         liveViewController.setWarningActions(show, hide);
     }
 
+    public void setRecordingStatusConsumer(Consumer<Boolean> consumer) {
+        liveViewController.setRecordingStatusConsumer(
+                Objects.requireNonNull(consumer));
+    }
+
     private void handleServerCommand(
             TcpClient source, ProtocolFrame frame) {
         if (!running.get() || tcpClient != source) {

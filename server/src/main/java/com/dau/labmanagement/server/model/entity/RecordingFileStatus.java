@@ -4,7 +4,7 @@ import java.util.Locale;
 
 /**
  * Recording file status, matching the CHECK constraint on
- * recording_file.status (recording | stored | deleted).
+ * recording_file.status (recording | stored | deleted | failed).
  */
 public enum RecordingFileStatus {
 
@@ -15,7 +15,10 @@ public enum RecordingFileStatus {
     STORED,
 
     /** The recording was deleted by an admin or the retention job. */
-    DELETED;
+    DELETED,
+
+    /** The recording failed before producing a playable file. */
+    FAILED;
 
     /**
      * Converts a database value to the enum.

@@ -4,10 +4,12 @@ import com.dau.labmanagement.shared.protocol.ProtocolFrame;
 import com.dau.labmanagement.shared.protocol.codec.TcpFrameCodec;
 import com.dau.labmanagement.shared.protocol.liveview.MonitorStartMessage;
 import com.dau.labmanagement.shared.protocol.liveview.MonitorStopMessage;
+import com.dau.labmanagement.shared.protocol.message.RecordingStatusMessage;
 
 import java.net.InetAddress;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 import org.slf4j.Logger;
@@ -24,6 +26,8 @@ public final class ClientLiveViewController implements AutoCloseable {
                             "Monitoring warning unavailable"));
 
     private Runnable hideWarning = () -> { };
+    private Consumer<Boolean> recordingStatusConsumer = recording -> { };
+    private long activeRecordingId;
 
     private LiveViewSender sender;
     private UUID activeStream;
@@ -34,6 +38,11 @@ public final class ClientLiveViewController implements AutoCloseable {
 
         showWarning = show;
         hideWarning = hide;
+    }
+
+    public synchronized void setRecordingStatusConsumer(
+            Consumer<Boolean> recordingStatusConsumer) {
+        this.recordingStatusConsumer = recordingStatusConsumer;
     }
 
     public synchronized void handle(
@@ -59,6 +68,22 @@ public final class ClientLiveViewController implements AutoCloseable {
 
                     if (message.streamId().equals(activeStream)) {
                         stop();
+                    }
+                }
+
+                case REC_START -> {
+                    RecordingStatusMessage message =
+                            TcpFrameCodec.payloadAs(frame, RecordingStatusMessage.class);
+                    activeRecordingId = message.recordingFileId();
+                    recordingStatusConsumer.accept(true);
+                }
+
+                case REC_STOP -> {
+                    RecordingStatusMessage message =
+                            TcpFrameCodec.payloadAs(frame, RecordingStatusMessage.class);
+                    if (message.recordingFileId() == activeRecordingId) {
+                        activeRecordingId = 0;
+                        recordingStatusConsumer.accept(false);
                     }
                 }
 
@@ -112,6 +137,10 @@ public final class ClientLiveViewController implements AutoCloseable {
 
     public synchronized void stop() {
         activeStream = null;
+        if (activeRecordingId != 0) {
+            activeRecordingId = 0;
+            recordingStatusConsumer.accept(false);
+        }
 
         LiveViewSender previous = sender;
         sender = null;
