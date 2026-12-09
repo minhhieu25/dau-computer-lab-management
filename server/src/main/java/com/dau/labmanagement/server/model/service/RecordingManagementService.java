@@ -51,7 +51,10 @@ public final class RecordingManagementService implements AutoCloseable {
 
     public List<RecordingFileRow> list(LoginSession actor) {
         requireAdmin(actor);
-        return jdbi.withExtension(RecordingFileDao.class, RecordingFileDao::findAll);
+        return jdbi.withExtension(RecordingFileDao.class, RecordingFileDao::findAll)
+                .stream()
+                .filter(file -> !"deleted".equalsIgnoreCase(file.status()))
+                .toList();
     }
 
     public List<RecordingLogEntry> logs(LoginSession actor) {

@@ -8,14 +8,17 @@ public record SubmissionSessionProgress(
         OffsetDateTime startedAt,
         String status,
         Long targetCount,
-        Long submittedCount) {
+        Long submittedCount,
+        Long failedCount) {
     @Override
     public String toString() {
         long submitted = submittedCount == null ? 0 : submittedCount;
+        long failed = failedCount == null ? 0 : failedCount;
         long total = targetCount == null ? 0 : targetCount;
-        long pending = Math.max(0, total - submitted);
+        long pending = Math.max(0, total - submitted - failed);
         long percent = total == 0 ? 0 : submitted * 100 / total;
         return sessionName + " · " + submitted + "/" + total + " đã nộp · "
-                + pending + " chưa nộp · " + percent + "% · " + status;
+                + pending + " chưa xử lý · " + failed + " lỗi · "
+                + percent + "% · " + status;
     }
 }

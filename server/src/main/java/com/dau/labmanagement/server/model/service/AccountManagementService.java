@@ -4,6 +4,7 @@ import com.dau.labmanagement.server.model.dao.UserDao;
 import com.dau.labmanagement.server.model.entity.AccountStatus;
 import com.dau.labmanagement.server.model.entity.UserRole;
 import com.dau.labmanagement.server.model.entity.UserRow;
+import com.dau.labmanagement.server.model.entity.UserAccountSummary;
 import com.dau.labmanagement.shared.security.PasswordHasher;
 import org.jdbi.v3.core.Jdbi;
 
@@ -18,7 +19,7 @@ public final class AccountManagementService {
         this.jdbi = Objects.requireNonNull(jdbi, "jdbi");
     }
 
-    public List<UserRow> list(LoginSession actor) {
+    public List<UserAccountSummary> list(LoginSession actor) {
         requireAdmin(actor);
         return jdbi.withExtension(UserDao.class, UserDao::findActiveUsers);
     }

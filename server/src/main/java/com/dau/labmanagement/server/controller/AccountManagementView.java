@@ -1,7 +1,7 @@
 package com.dau.labmanagement.server.controller;
 
 import com.dau.labmanagement.server.model.entity.UserRole;
-import com.dau.labmanagement.server.model.entity.UserRow;
+import com.dau.labmanagement.server.model.entity.UserAccountSummary;
 import com.dau.labmanagement.server.model.service.AccountManagementService;
 import com.dau.labmanagement.server.model.service.LoginSession;
 import javafx.collections.FXCollections;
@@ -16,7 +16,7 @@ import java.util.List;
 final class AccountManagementView extends VBox {
     private final LoginSession session;
     private final AccountManagementService service;
-    private final TableView<UserRow> table = new TableView<>();
+    private final TableView<UserAccountSummary> table = new TableView<>();
     private final Label feedback = new Label();
 
     AccountManagementView(LoginSession session, AccountManagementService service) {
@@ -38,7 +38,7 @@ final class AccountManagementView extends VBox {
         table.getColumns().add(column("Họ tên", "fullName"));
         table.getColumns().add(column("Vai trò", "role"));
         table.getColumns().add(column("Trạng thái", "status"));
-        TableColumn<UserRow, Void> controls = new TableColumn<>("Thao tác");
+        TableColumn<UserAccountSummary, Void> controls = new TableColumn<>("Thao tác");
         controls.setCellFactory(col -> new TableCell<>() {
             private final Button lock = new Button();
             private final Button reset = new Button("Đặt lại mật khẩu");
@@ -46,13 +46,13 @@ final class AccountManagementView extends VBox {
             private final javafx.scene.layout.HBox buttons = new javafx.scene.layout.HBox(6, lock, reset, delete);
             {
                 lock.setOnAction(event -> perform(() -> {
-                    UserRow row = getTableView().getItems().get(getIndex());
+                    UserAccountSummary row = getTableView().getItems().get(getIndex());
                     service.setLocked(session, row.userId(), "active".equals(row.status()));
                     reload();
                 }));
                 reset.setOnAction(event -> resetPassword(getTableView().getItems().get(getIndex())));
                 delete.setOnAction(event -> {
-                    UserRow row = getTableView().getItems().get(getIndex());
+                    UserAccountSummary row = getTableView().getItems().get(getIndex());
                     if (confirm("Xóa tài khoản " + row.username() + "?")) {
                         perform(() -> { service.delete(session, row.userId()); reload(); });
                     }
@@ -61,7 +61,7 @@ final class AccountManagementView extends VBox {
             @Override protected void updateItem(Void item, boolean empty) {
                 super.updateItem(item, empty);
                 if (empty) { setGraphic(null); return; }
-                UserRow row = getTableView().getItems().get(getIndex());
+                UserAccountSummary row = getTableView().getItems().get(getIndex());
                 lock.setText("active".equals(row.status()) ? "Khóa" : "Mở khóa");
                 boolean self = row.userId() == session.userId();
                 lock.setDisable(self && "active".equals(row.status()));
@@ -76,8 +76,8 @@ final class AccountManagementView extends VBox {
         reload();
     }
 
-    private TableColumn<UserRow, String> column(String title, String property) {
-        TableColumn<UserRow, String> column = new TableColumn<>(title);
+    private TableColumn<UserAccountSummary, String> column(String title, String property) {
+        TableColumn<UserAccountSummary, String> column = new TableColumn<>(title);
         column.setCellValueFactory(data -> new javafx.beans.property.SimpleStringProperty(switch (property) {
             case "username" -> data.getValue().username();
             case "fullName" -> data.getValue().fullName();
@@ -89,7 +89,7 @@ final class AccountManagementView extends VBox {
 
     private void reload() {
         perform(() -> {
-            List<UserRow> users = service.list(session);
+            List<UserAccountSummary> users = service.list(session);
             table.setItems(FXCollections.observableArrayList(users));
             feedback.setText("Đang hiển thị " + users.size() + " tài khoản.");
         });
@@ -119,7 +119,7 @@ final class AccountManagementView extends VBox {
         }));
     }
 
-    private void resetPassword(UserRow user) {
+    private void resetPassword(UserAccountSummary user) {
         PasswordField password = new PasswordField();
         Dialog<ButtonType> dialog = new Dialog<>();
         dialog.setTitle("Đặt lại mật khẩu");

@@ -5,7 +5,6 @@ import com.dau.labmanagement.client.config.StudentDocumentPaths;
 import com.dau.labmanagement.client.model.liveview.ClientLiveViewController;
 import com.dau.labmanagement.client.model.classroom.ClientLockState;
 import com.dau.labmanagement.client.model.projection.ClientProjectionController;
-import com.dau.labmanagement.client.model.service.SubmissionFolderLock;
 import com.dau.labmanagement.shared.protocol.MessageType;
 import com.dau.labmanagement.shared.protocol.projection.ProjectionLossReport;
 
@@ -29,11 +28,15 @@ import org.slf4j.LoggerFactory;
 import java.io.IOException;
 import java.net.InetAddress;
 import java.net.Socket;
+import java.nio.file.attribute.BasicFileAttributes;
+import java.nio.file.attribute.FileTime;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.security.GeneralSecurityException;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
@@ -516,7 +519,7 @@ public final class ClientNetworkRuntime implements AutoCloseable {
                 int count = sendNopBai(source, currentDispatcher, studentId, sessionId);
                 statusConsumer.accept("Thu bài hoàn tất: đã gửi " + count + " tệp.");
             } catch (IOException exception) {
-                LOG.warn("Collection {} failed: {}", sessionId, exception.getMessage());
+                LOG.warn("Collection {} failed", sessionId, exception);
                 statusConsumer.accept("Thu bài thất bại: " + exception.getMessage());
                 reportCollectionFailure(source, sessionId, exception.getMessage());
             } finally {
@@ -539,31 +542,64 @@ public final class ClientNetworkRuntime implements AutoCloseable {
         Path root = submissionDirectoryResolver.apply(studentId).toAbsolutePath().normalize();
         Files.createDirectories(root);
 
-        try (SubmissionFolderLock ignored = SubmissionFolderLock.acquire(root)) {
-            statusConsumer.accept("Đang khóa thư mục NopBai và gửi bài...");
-            List<Path> files;
-            try (Stream<Path> paths = Files.walk(root)) {
-                files = paths.filter(path -> Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS))
-                        .sorted()
-                        .toList();
-            }
-            if (files.isEmpty()) {
-                throw new IOException("Thư mục NopBai không có tệp.");
+        List<Path> files;
+        try (Stream<Path> paths = Files.walk(root)) {
+            files = paths.filter(path -> Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS))
+                    .sorted()
+                    .toList();
+        }
+        if (files.isEmpty()) {
+            throw new IOException("Thư mục NopBai không có tệp.");
+        }
+
+        statusConsumer.accept("Đang chuẩn bị bài nộp...");
+        Path stagingRoot = Files.createTempDirectory("dau-submission-");
+        try {
+            List<SubmissionFileSnapshot> snapshots = new ArrayList<>(files.size());
+            for (Path file : files) {
+                BasicFileAttributes before = Files.readAttributes(
+                        file, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+                Path relative = root.relativize(file);
+                Path staged = stagingRoot.resolve(relative).normalize();
+                if (!staged.startsWith(stagingRoot)) {
+                    throw new IOException("Invalid submission file path: " + file);
+                }
+                Files.createDirectories(staged.getParent());
+                Files.copy(file, staged, StandardCopyOption.REPLACE_EXISTING);
+                BasicFileAttributes after = Files.readAttributes(
+                        file, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+                if (before.size() != after.size()
+                        || !before.lastModifiedTime().equals(after.lastModifiedTime())) {
+                    throw new IOException("Submission file changed while preparing: " + file);
+                }
+                snapshots.add(new SubmissionFileSnapshot(
+                        file, staged, after.size(), after.lastModifiedTime()));
             }
 
-            int sent = 0;
-            for (int fileIndex = 0; fileIndex < files.size(); fileIndex++) {
+            for (SubmissionFileSnapshot snapshot : snapshots) {
+                BasicFileAttributes current = Files.readAttributes(
+                        snapshot.source(), BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+                if (snapshot.size() != current.size()
+                        || !snapshot.lastModifiedTime().equals(current.lastModifiedTime())) {
+                    throw new IOException(
+                            "Submission file changed while preparing: " + snapshot.source());
+                }
+            }
+
+            statusConsumer.accept("Đang gửi bản sao bài nộp...");
+            for (int fileIndex = 0; fileIndex < snapshots.size(); fileIndex++) {
                 if (client != tcpClient || currentDispatcher != dispatcher) {
                     throw new IOException("Kết nối Server đã thay đổi.");
                 }
-                Path file = files.get(fileIndex);
-                String relative = root.relativize(file).toString().replace('\\', '/');
+                SubmissionFileSnapshot snapshot = snapshots.get(fileIndex);
+                String relative = root.relativize(snapshot.source())
+                        .toString().replace('\\', '/');
                 client.send(new ProtocolFrame(MessageType.FILE_BEGIN, ProtocolVersion.CURRENT,
                         OBJECT_MAPPER.valueToTree(java.util.Map.of(
                                 "collectionSessionId", sessionId,
                                 "relativePath", relative,
-                                "lastFile", fileIndex == files.size() - 1))));
-                try (var input = Files.newInputStream(file)) {
+                                "lastFile", fileIndex == snapshots.size() - 1))));
+                try (var input = Files.newInputStream(snapshot.staged())) {
                     byte[] chunk = new byte[192 * 1024];
                     int count;
                     while ((count = input.read(chunk)) >= 0) {
@@ -577,11 +613,26 @@ public final class ClientNetworkRuntime implements AutoCloseable {
                 client.send(new ProtocolFrame(MessageType.FILE_END, ProtocolVersion.CURRENT,
                         OBJECT_MAPPER.createObjectNode()));
                 currentDispatcher.awaitSubmissionResult();
-                sent++;
-                statusConsumer.accept("Đã gửi " + sent + "/" + files.size() + " tệp.");
+                statusConsumer.accept(
+                        "Đã gửi " + (fileIndex + 1) + "/" + snapshots.size() + " tệp.");
             }
-            return sent;
+            return snapshots.size();
+        } finally {
+            try (Stream<Path> paths = Files.walk(stagingRoot)) {
+                for (Path path : paths.sorted(java.util.Comparator.reverseOrder()).toList()) {
+                    Files.deleteIfExists(path);
+                }
+            } catch (IOException exception) {
+                LOG.warn("Could not clean submission staging directory {}", stagingRoot, exception);
+            }
         }
+    }
+
+    private record SubmissionFileSnapshot(
+            Path source,
+            Path staged,
+            long size,
+            FileTime lastModifiedTime) {
     }
 
     private void reportCollectionFailure(TcpClient client, long sessionId, String message) {
@@ -596,7 +647,7 @@ public final class ClientNetworkRuntime implements AutoCloseable {
                                     ? "Client không thể gửi bài."
                                     : message))));
         } catch (IOException exception) {
-            LOG.warn("Could not report collection failure to Server: {}", exception.getMessage());
+            LOG.warn("Could not report collection failure for session {}", sessionId, exception);
             onConnectionLost(client);
         }
     }

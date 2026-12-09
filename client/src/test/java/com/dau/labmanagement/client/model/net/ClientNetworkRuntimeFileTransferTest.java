@@ -144,7 +144,7 @@ class ClientNetworkRuntimeFileTransferTest {
                      ignored -> home.resolve("NopBai"));
              DatagramSocket beaconSender = new DatagramSocket()) {
             Thread serverThread = Thread.ofVirtual().start(() ->
-                    acceptSubmission(server, studentId, received, serverFailure));
+                     acceptSubmission(server, studentId, submission, received, serverFailure));
             runtime.start();
             sendBeacon(beaconSender, beaconPort, server.getLocalPort());
             assertTrue(connected.await(5, TimeUnit.SECONDS));
@@ -154,6 +154,7 @@ class ClientNetworkRuntimeFileTransferTest {
             assertEquals(LoginStatus.AUTHENTICATED, login.status());
             assertArrayEquals(source, received.get(10, TimeUnit.SECONDS));
             assertTrue(collectionCompleted.await(10, TimeUnit.SECONDS));
+            assertEquals("edited after snapshot", Files.readString(submission));
             assertNull(serverFailure.get());
 
             server.close();
@@ -167,6 +168,7 @@ class ClientNetworkRuntimeFileTransferTest {
     private static void acceptSubmission(
             ServerSocket server,
             String studentId,
+            Path sourceFile,
             CompletableFuture<byte[]> received,
             AtomicReference<Throwable> serverFailure) {
         try (Socket socket = server.accept()) {
@@ -208,6 +210,7 @@ class ClientNetworkRuntimeFileTransferTest {
             }
             assertTrue(frame != null, "submission must end with FILE_END");
             received.complete(content.toByteArray());
+            Files.writeString(sourceFile, "edited after snapshot");
             write(socket, MessageType.RESULT, java.util.Map.of("success", true));
         } catch (Throwable failure) {
             serverFailure.set(failure);

@@ -6,7 +6,8 @@ package com.dau.labmanagement.server.config;
  *
  * <p>Environment variables:</p>
  * <ul>
- *   <li>{@code DB_URL} — JDBC URL, default {@code jdbc:postgresql://localhost:5433/lab_management}</li>
+ *   <li>{@code DB_URL} — optional JDBC URL, default
+ *       {@code jdbc:postgresql://localhost:5432/lab_management}</li>
  *   <li>{@code DB_USER} — database user, default {@code postgres}</li>
  *   <li>{@code DB_PASSWORD} — database password, required for database work</li>
  *   <li>{@code DB_MIGRATION_LOCATIONS} — Flyway locations, default
@@ -34,7 +35,7 @@ public final class AppConfig {
      */
     public static AppConfig fromEnv() {
         return new AppConfig(
-                envOrDefault("DB_URL", "jdbc:postgresql://localhost:5433/lab_management"),
+                envOrDefault("DB_URL", "jdbc:postgresql://localhost:5432/lab_management"),
                 envOrDefault("DB_USER", "postgres"),
                 System.getenv("DB_PASSWORD"),
                 envOrDefault("DB_MIGRATION_LOCATIONS", "classpath:db/migration"));

@@ -162,7 +162,9 @@ public final class SubmissionService {
                 dao -> dao.findById(collection.userId()).orElseThrow());
         MachineRow machine = jdbi.withExtension(MachineDao.class,
                 dao -> dao.findById(studentSession.machineId()).orElseThrow());
-        String relativeDir = safe(teacher.username()) + "/" + safe(sessionName(submission.submissionSessionId()))
+        String relativeDir = safe(teacher.username()) + "/"
+                + safe(sessionName(submission.submissionSessionId())) + "_"
+                + submission.submissionSessionId()
                 + "/" + safe(machine.ipAddress()) + "_" + safe(student.username());
         Path directory = root.resolve(relativeDir).normalize();
         if (!directory.startsWith(root)) throw new IOException("Invalid storage path");

@@ -53,7 +53,9 @@ class RecordingManagementServiceTest {
             assertFalse(Files.exists(expired));
             assertEquals("deleted", find(jdbi, expiredId).status());
 
-            assertEquals(2, service.list(admin).size());
+            assertEquals(1, service.list(admin).size());
+            assertFalse(service.list(admin).stream()
+                    .anyMatch(file -> file.recordingFileId() == expiredId));
             service.setRetentionDays(admin, 45);
             assertEquals(45, service.retentionDays(admin));
             assertTrue(find(jdbi, keptId).expiresAt().isAfter(find(jdbi, keptId).startedAt().plusDays(44)));
@@ -65,6 +67,7 @@ class RecordingManagementServiceTest {
             service.delete(admin, keptId);
             assertFalse(Files.exists(kept));
             assertEquals("deleted", find(jdbi, keptId).status());
+            assertTrue(service.list(admin).isEmpty());
             assertTrue(service.logs(admin).stream().anyMatch(entry -> "delete".equals(entry.action())));
         }
     }

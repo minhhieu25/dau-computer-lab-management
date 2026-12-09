@@ -1,6 +1,7 @@
 package com.dau.labmanagement.server.model.dao;
 
 import com.dau.labmanagement.server.model.entity.UserRow;
+import com.dau.labmanagement.server.model.entity.UserAccountSummary;
 import org.jdbi.v3.sqlobject.config.RegisterConstructorMapper;
 import org.jdbi.v3.sqlobject.customizer.Bind;
 import org.jdbi.v3.sqlobject.statement.SqlQuery;
@@ -15,6 +16,7 @@ import java.util.Optional;
  * {@code UserRole} and {@code AccountStatus} for the constants.
  */
 @RegisterConstructorMapper(UserRow.class)
+@RegisterConstructorMapper(UserAccountSummary.class)
 public interface UserDao {
 
     @SqlQuery("""
@@ -22,7 +24,7 @@ public interface UserDao {
             FROM app_user
             WHERE deleted_at IS NULL
             ORDER BY username""")
-    List<UserRow> findActiveUsers();
+    List<UserAccountSummary> findActiveUsers();
 
     @SqlQuery("""
             SELECT user_id, username, password_hash, full_name, role, status, created_at, deleted_at

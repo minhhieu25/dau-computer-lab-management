@@ -20,7 +20,8 @@ public interface SubmissionSessionDao {
     @SqlQuery("""
             SELECT ss.submission_session_id, ss.session_name, ss.started_at, ss.status,
                    count(s.submission_id) AS target_count,
-                   count(s.submission_id) FILTER (WHERE s.status = 'submitted') AS submitted_count
+                   count(s.submission_id) FILTER (WHERE s.status = 'submitted') AS submitted_count,
+                   count(s.submission_id) FILTER (WHERE s.status = 'failed') AS failed_count
             FROM submission_session ss LEFT JOIN submission s USING (submission_session_id)
             WHERE ss.user_id = :userId
             GROUP BY ss.submission_session_id
