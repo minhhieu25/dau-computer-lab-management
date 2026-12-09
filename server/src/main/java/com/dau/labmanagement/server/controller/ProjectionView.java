@@ -3,7 +3,6 @@ package com.dau.labmanagement.server.controller;
 import com.dau.labmanagement.server.model.service.LoginSession;
 import com.dau.labmanagement.server.model.service.dashboard.MachineSessionRegistry;
 import com.dau.labmanagement.server.network.tcp.ProjectionGateway;
-import com.dau.labmanagement.shared.protocol.projection.ProjectionConfig;
 
 import javafx.animation.KeyFrame;
 import javafx.animation.Timeline;
@@ -87,24 +86,12 @@ public final class ProjectionView extends VBox {
         HBox controls = new HBox(12, startButton, stopButton);
         controls.setAlignment(Pos.CENTER_LEFT);
 
-        Label endpoint = new Label(
-                "UDP Multicast  |  "
-                + ProjectionConfig.GROUP
-                + ":" + ProjectionConfig.PORT
-                + "  |  "
-                + ProjectionConfig.WIDTH
-                + " × " + ProjectionConfig.HEIGHT
-                + "  |  " + ProjectionConfig.FPS + " FPS");
-
-        endpoint.getStyleClass().add("muted");
-        endpoint.setWrapText(true);
-
         feedback.setWrapText(true);
         feedback.getStyleClass().add("body-text");
 
         VBox controlPanel = new VBox(
                 12, heading, description,
-                controls, endpoint, feedback);
+                controls, feedback);
 
         controlPanel.getStyleClass().add("surface");
 
@@ -115,15 +102,8 @@ public final class ProjectionView extends VBox {
 
         configureTable();
 
-        Label note = new Label(
-                "Báo cáo cập nhật mỗi 5 giây. "
-                + "Tỷ lệ mất gói dựa trên các frame quan sát được.");
-
-        note.getStyleClass().add("muted");
-        note.setWrapText(true);
-
         VBox qualityPanel = new VBox(
-                12, qualityTitle, table, note);
+                12, qualityTitle, table);
 
         qualityPanel.getStyleClass().add("surface");
 

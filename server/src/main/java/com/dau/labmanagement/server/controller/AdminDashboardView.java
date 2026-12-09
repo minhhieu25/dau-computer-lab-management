@@ -46,24 +46,12 @@ public final class AdminDashboardView extends VBox {
         heading.getStyleClass().add("section-title");
         heading.setWrapText(true);
 
-        Label introduction = new Label(
-                "Trung tâm quản trị hệ thống phòng máy.");
-        introduction.getStyleClass().add("body-text");
-        introduction.setWrapText(true);
-
-        Label role = new Label("Vai trò: Admin");
-        role.setStyle(
-                "-fx-text-fill: #15803d;"
-                + "-fx-font-weight: bold;");
-
-        welcome.getChildren().addAll(
-                heading, introduction, role);
+        welcome.getChildren().add(heading);
 
         Label section = new Label("Chức năng quản trị");
         section.getStyleClass().add("section-title");
 
         VBox accountCard = featureCard(
-                "01",
                 "Quản lý tài khoản",
                 "Quản lý tài khoản người dùng, trạng thái "
                         + "và mật khẩu trong hệ thống.",
@@ -72,7 +60,6 @@ public final class AdminDashboardView extends VBox {
                         ServerFeature.ACCOUNT_MANAGEMENT));
 
         VBox recordingCard = featureCard(
-                "02",
                 "Quản lý file ghi hình",
                 "Quản lý bản ghi, thời hạn lưu trữ "
                         + "và nhật ký ghi hình.",
@@ -88,26 +75,8 @@ public final class AdminDashboardView extends VBox {
         accountCard.setMaxWidth(Double.MAX_VALUE);
         recordingCard.setMaxWidth(Double.MAX_VALUE);
 
-        VBox notice = new VBox(8);
-        notice.getStyleClass().add("surface");
-        notice.setPadding(new Insets(18));
-
-        Label noticeTitle = new Label("Phạm vi quyền quản trị");
-        noticeTitle.getStyleClass().add("section-title");
-
-        Label noticeText = new Label(
-                "Admin được quản lý tài khoản và file ghi hình. "
-                + "Các chức năng giám sát, khóa màn hình, "
-                + "trình chiếu và điều khiển lớp học "
-                + "chỉ dành cho giảng viên.");
-
-        noticeText.setWrapText(true);
-        noticeText.getStyleClass().add("body-text");
-
-        notice.getChildren().addAll(noticeTitle, noticeText);
-
         content.getChildren().addAll(
-                welcome, section, cards, notice);
+                welcome, section, cards);
 
         ScrollPane scroll = new ScrollPane(content);
         scroll.setFitToWidth(true);
@@ -121,7 +90,6 @@ public final class AdminDashboardView extends VBox {
     }
 
     private VBox featureCard(
-            String number,
             String title,
             String description,
             String actionText,
@@ -132,12 +100,6 @@ public final class AdminDashboardView extends VBox {
         card.setPadding(new Insets(22));
         card.setPrefWidth(320);
         card.setMinWidth(0);
-
-        Label index = new Label(number);
-        index.setStyle(
-                "-fx-font-size: 24px;"
-                + "-fx-font-weight: bold;"
-                + "-fx-text-fill: #2563eb;");
 
         Label heading = new Label(title);
         heading.getStyleClass().add("section-title");
@@ -164,7 +126,7 @@ public final class AdminDashboardView extends VBox {
         button.setOnAction(event -> action.run());
 
         card.getChildren().addAll(
-                index, heading, info, spacer, button);
+                heading, info, spacer, button);
 
         return card;
     }

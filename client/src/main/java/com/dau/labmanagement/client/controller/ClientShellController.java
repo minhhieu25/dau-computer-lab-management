@@ -45,22 +45,22 @@ public final class ClientShellController {
     @FXML
     private void showLogin() {
         select(loginNav);
-        pageTitle.setText("Đăng nhập định danh Client");
+        pageTitle.setText("Đăng nhập sinh viên");
         contentOutlet.getChildren().setAll(loginView);
     }
 
     @FXML
     private void showIdentity() {
         select(homeNav);
-        pageTitle.setText("Định danh sinh viên");
+        pageTitle.setText("Trạng thái đăng nhập");
         VBox panel = new VBox(12);
         panel.getStyleClass().add("surface");
         panel.setMaxWidth(420);
-        Label heading = new Label("Trạng thái định danh");
+        Label heading = new Label("Tài khoản sinh viên");
         heading.getStyleClass().add("section-title");
         Label status = new Label(authenticatedStudentId == null
-                ? "Chưa đăng nhập · khi đã kết nối Server, máy vẫn Online."
-                : "Đã định danh: " + authenticatedFullName + " · " + authenticatedStudentId);
+                ? "Chưa đăng nhập."
+                : "Đã đăng nhập: " + authenticatedFullName + " · " + authenticatedStudentId);
         status.getStyleClass().add("body-text");
         panel.getChildren().addAll(heading, status);
         contentOutlet.getChildren().setAll(panel);
@@ -86,10 +86,10 @@ public final class ClientShellController {
         form.setMaxWidth(390);
         Label icon = new Label("▣");
         icon.getStyleClass().add("login-icon");
-        Label heading = new Label("Định danh sinh viên");
+        Label heading = new Label("Đăng nhập sinh viên");
         heading.getStyleClass().add("login-heading");
         Label description = new Label(
-                "Đăng nhập trên máy Client để hệ thống nhận biết máy của sinh viên.");
+                "Đăng nhập bằng tài khoản sinh viên của bạn.");
         description.getStyleClass().add("muted");
         description.setWrapText(true);
         Label studentIdLabel = new Label("Mã sinh viên (MSSV)");
@@ -100,23 +100,7 @@ public final class ClientShellController {
                 icon, heading, description, studentIdLabel, studentIdInput,
                 passwordLabel, passwordInput, loginButton, feedback, identity);
 
-        VBox note = new VBox(10);
-        note.getStyleClass().addAll("surface", "login-note");
-        note.setMaxWidth(330);
-        Label noteHeading = new Label("Nguyên tắc định danh");
-        noteHeading.getStyleClass().add("section-title");
-        Label online = new Label(
-                "Chưa đăng nhập · khi đã kết nối Server, máy vẫn Online và nhận lệnh.");
-        online.getStyleClass().add("body-text");
-        online.setWrapText(true);
-        Label privacy = new Label(
-                "Mật khẩu không được gửi nguyên văn. Đăng nhập chỉ gắn danh tính sinh viên "
-                        + "với máy và phiên hiện tại.");
-        privacy.getStyleClass().add("muted");
-        privacy.setWrapText(true);
-        note.getChildren().addAll(noteHeading, online, privacy);
-
-        HBox layout = new HBox(18, form, note);
+        HBox layout = new HBox(18, form);
         layout.getStyleClass().add("login-layout");
         layout.setMaxWidth(760);
         return layout;
@@ -133,7 +117,7 @@ public final class ClientShellController {
         }
         if (loginAction == null) {
             Arrays.fill(password, '\0');
-            showFailure("Chưa kết nối Server. Máy chỉ Online khi kết nối được thiết lập.");
+            showFailure("Chưa kết nối được Server. Kiểm tra mạng nội bộ rồi thử lại.");
             return;
         }
 
@@ -159,7 +143,7 @@ public final class ClientShellController {
                 && result.studentId() != null && result.fullName() != null) {
             authenticatedStudentId = result.studentId();
             authenticatedFullName = result.fullName();
-            feedback.setText("Định danh thành công.");
+            feedback.setText("Đăng nhập thành công.");
             feedback.getStyleClass().removeAll("muted", "login-error");
             feedback.getStyleClass().add("login-success");
             identity.setText(authenticatedFullName + " · MSSV " + authenticatedStudentId);

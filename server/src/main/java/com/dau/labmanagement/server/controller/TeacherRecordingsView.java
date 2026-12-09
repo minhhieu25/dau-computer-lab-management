@@ -155,11 +155,6 @@ public final class TeacherRecordingsView extends VBox {
         Label heading = new Label("Kho ghi hình cá nhân");
         heading.getStyleClass().add("section-title");
 
-        Label subtitle = new Label(
-                "Chỉ hiển thị bản ghi do chính bạn thực hiện.");
-        subtitle.getStyleClass().add("muted");
-        subtitle.setWrapText(true);
-
         HBox metrics = new HBox(
                 12,
                 metric("Tổng bản ghi", totalValue),
@@ -266,7 +261,7 @@ public final class TeacherRecordingsView extends VBox {
         libraryPanel.getStyleClass().add("surface");
 
         libraryPanel.getChildren().addAll(
-                heading, subtitle, metrics, toolbar,
+                heading, metrics, toolbar,
                 table, detail, actions);
     }
 

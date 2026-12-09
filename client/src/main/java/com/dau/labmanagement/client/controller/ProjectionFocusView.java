@@ -59,18 +59,10 @@ public final class ProjectionFocusView {
                 + "-fx-font-size: 16px;"
                 + "-fx-font-weight: bold;");
 
-        Label badge = new Label("FOCUS MODE");
-
-        badge.setStyle(
-                "-fx-text-fill: #BFDBFE;"
-                + "-fx-background-color: #1E40AF;"
-                + "-fx-background-radius: 5;"
-                + "-fx-padding: 7 12;");
-
         Region spacer = new Region();
         HBox.setHgrow(spacer, Priority.ALWAYS);
 
-        HBox header = new HBox(12, title, spacer, badge);
+        HBox header = new HBox(12, title, spacer);
 
         header.setAlignment(Pos.CENTER_LEFT);
         header.setPadding(new Insets(14, 20, 14, 20));

@@ -362,7 +362,7 @@ public final class DashboardController {
         Label info = new Label(description);
         info.getStyleClass().add("body-text");
         info.setWrapText(true);
-        Label note = new Label("Chức năng đang được hoàn thiện.");
+        Label note = new Label("Chức năng này hiện chưa khả dụng.");
         note.getStyleClass().add("muted");
         note.setWrapText(true);
         panel.getChildren().addAll(heading, info, note);

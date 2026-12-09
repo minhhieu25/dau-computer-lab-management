@@ -145,7 +145,7 @@ final class AccountManagementView extends VBox {
 
     private boolean confirm(String message) {
         Alert alert = new Alert(Alert.AlertType.CONFIRMATION, message, ButtonType.YES, ButtonType.NO);
-        alert.setHeaderText("Xác nhận xóa mềm");
+        alert.setHeaderText("Xác nhận xóa tài khoản");
         return alert.showAndWait().filter(ButtonType.YES::equals).isPresent();
     }
 

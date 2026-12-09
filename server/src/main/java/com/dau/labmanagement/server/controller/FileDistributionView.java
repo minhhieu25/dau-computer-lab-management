@@ -19,7 +19,6 @@ import javafx.scene.control.ScrollPane;
 import javafx.scene.control.TableCell;
 import javafx.scene.control.TableColumn;
 import javafx.scene.control.TableView;
-import javafx.scene.layout.FlowPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.VBox;
@@ -42,7 +41,7 @@ public final class FileDistributionView extends VBox {
     private final FileDistributionService service;
     private final Map<String, CheckBox> recipientChecks = new LinkedHashMap<>();
     private List<RecipientKey> previousRecipientKeys = List.of();
-    private final FlowPane recipientPane = new FlowPane(8, 8);
+    private final VBox recipientPane = new VBox(8);
     private final Label selectedFileLabel = new Label("Chưa chọn file");
     private final Label recipientHint = new Label();
     private final Label messageLabel = new Label();
@@ -233,7 +232,10 @@ public final class FileDistributionView extends VBox {
                 .map(machine -> new RecipientKey(
                         machine.clientId(),
                         machine.hostname(),
+                        machine.ipAddress(),
+                        machine.seatLabel(),
                         machine.studentId(),
+                        machine.studentName(),
                         machine.status(),
                         service.canReceive(machine)))
                 .toList();
@@ -251,18 +253,66 @@ public final class FileDistributionView extends VBox {
             boolean eligible = service.canReceive(machine);
             String name = machine.hostname() == null || machine.hostname().isBlank()
                     ? machine.clientId() : machine.hostname();
-            String student = machine.studentId() == null || machine.studentId().isBlank()
-                    ? "Chưa đăng nhập" : machine.studentId();
-            String status = machine.status().getLabel();
-            CheckBox checkBox = new CheckBox(name + " · " + student + " · " + status);
+            CheckBox checkBox = new CheckBox(name);
+            checkBox.setWrapText(true);
             checkBox.setDisable(!eligible);
             checkBox.setSelected(eligible
                     && selected.getOrDefault(machine.clientId(), false));
             checkBox.setMaxWidth(Double.MAX_VALUE);
             checkBox.setOnAction(event -> updateSendButton());
             recipientChecks.put(machine.clientId(), checkBox);
-            recipientPane.getChildren().add(checkBox);
+            recipientPane.getChildren().add(recipientCard(machine, checkBox, eligible));
         }
+    }
+
+    private static VBox recipientCard(
+            MachineSnapshot machine, CheckBox checkBox, boolean eligible) {
+        String color = machine.status().getColor();
+        Label status = new Label("Trạng thái máy: " + machine.status().getLabel());
+        status.setStyle("-fx-text-fill: " + color + "; -fx-font-weight: bold;");
+        status.setWrapText(true);
+        Label availability = new Label(recipientAvailability(machine, eligible));
+        availability.getStyleClass().add("muted");
+        availability.setWrapText(true);
+
+        Label seat = new Label(
+                "Ghế máy: " + fallback(machine.seatLabel(), "Chưa gán"));
+        Label ip = new Label("IP: " + fallback(machine.ipAddress(), "—"));
+        Label student = new Label(machine.displayStudent());
+        Label studentId = new Label("MSSV: " + fallback(machine.studentId(), "—"));
+        for (Label detail : List.of(seat, ip, student, studentId)) {
+            detail.getStyleClass().add("muted");
+            detail.setWrapText(true);
+        }
+        student.setStyle("-fx-font-weight: bold; -fx-text-fill: #1F2937;");
+
+        checkBox.setMaxWidth(Double.MAX_VALUE);
+        checkBox.setMinWidth(0);
+        VBox card = new VBox(6, checkBox, status, availability, seat, ip, student, studentId);
+        card.setPadding(new Insets(9));
+        card.setMaxWidth(Double.MAX_VALUE);
+        card.setMinWidth(0);
+        card.setStyle(
+                "-fx-background-color: white;" +
+                "-fx-background-radius: 8;" +
+                "-fx-border-radius: 8;" +
+                "-fx-border-width: 1 1 1 4;" +
+                "-fx-border-color: #E2E8F0 #E2E8F0 #E2E8F0 " + color + ";");
+        return card;
+    }
+
+    private static String recipientAvailability(
+            MachineSnapshot machine, boolean eligible) {
+        if (eligible) {
+            return "Sẵn sàng nhận tài liệu";
+        }
+        if (machine.status() == MachineStatus.OFFLINE) {
+            return "Không thể chọn: máy đang ngoại tuyến";
+        }
+        if (machine.studentId() == null || machine.studentId().isBlank()) {
+            return "Không thể chọn: chưa có sinh viên đăng nhập";
+        }
+        return "Không thể chọn: kết nối sinh viên chưa xác thực";
     }
 
     private void refreshProgress() {
@@ -311,6 +361,10 @@ public final class FileDistributionView extends VBox {
                 ? machine : machine + " · " + snapshot.studentId();
     }
 
+    private static String fallback(String value, String defaultValue) {
+        return value == null || value.isBlank() ? defaultValue : value;
+    }
+
     private static String formatBytes(long bytes) {
         return String.format(Locale.ROOT, "%.2f MB", bytes / (1024.0 * 1024.0));
     }
@@ -340,7 +394,10 @@ public final class FileDistributionView extends VBox {
     private record RecipientKey(
             String clientId,
             String hostname,
+            String ipAddress,
+            String seatLabel,
             String studentId,
+            String studentName,
             MachineStatus status,
             boolean eligible) {
     }
