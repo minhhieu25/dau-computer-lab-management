@@ -3,6 +3,7 @@ package com.dau.labmanagement.server.model.service.projection;
 import com.dau.labmanagement.server.model.entity.UserRole;
 import com.dau.labmanagement.server.model.service.LoginSession;
 import com.dau.labmanagement.server.model.service.LoginSessionRegistry;
+import com.dau.labmanagement.shared.protocol.VideoQuality;
 import com.dau.labmanagement.shared.protocol.projection.*;
 
 import java.io.IOException;
@@ -31,7 +32,15 @@ public final class ProjectionService {
     public synchronized ProjectionStartMessage start(
             LoginSession teacher
     ) {
+        return start(teacher, VideoQuality.P480);
+    }
+
+    public synchronized ProjectionStartMessage start(
+            LoginSession teacher,
+            VideoQuality quality
+    ) {
         requireTeacher(teacher);
+        Objects.requireNonNull(quality, "quality");
 
         if (activeSession != null) {
             throw new IllegalStateException(
@@ -39,7 +48,7 @@ public final class ProjectionService {
         }
 
         activeSession = ProjectionStartMessage.create(
-                UUID.randomUUID());
+                UUID.randomUUID(), quality);
 
         ownerSessionId = teacher.sessionId();
 

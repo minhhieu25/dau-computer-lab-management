@@ -9,11 +9,13 @@ import com.dau.labmanagement.server.model.entity.UserRole;
 import com.dau.labmanagement.server.testsupport.LoginTestDatabase;
 import org.jdbi.v3.core.Jdbi;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.OffsetDateTime;
 import java.util.UUID;
+import java.io.UncheckedIOException;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -21,6 +23,42 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class RecordingManagementServiceTest {
+
+    @TempDir
+    Path temporaryDirectory;
+
+    @Test
+    void doesNotReportDeleteWhenPhysicalFileCannotBeRemoved() throws Exception {
+        try (LoginTestDatabase database = LoginTestDatabase.start()) {
+            Jdbi jdbi = database.jdbi();
+            long adminId = userId(jdbi, "admin");
+            long teacherId = userId(jdbi, "gv01");
+            long studentId = userId(jdbi, "sv01");
+            long machineId = jdbi.withExtension(MachineDao.class,
+                    dao -> dao.insert(UUID.randomUUID(), "pc-delete-failure", "127.0.0.1", null));
+            long sessionId = jdbi.withExtension(StudentSessionDao.class,
+                    dao -> dao.insert(studentId, machineId));
+            Path nonEmptyDirectory = Files.createDirectory(
+                    temporaryDirectory.resolve("not-a-file.mp4"));
+            Files.writeString(nonEmptyDirectory.resolve("keep.txt"), "keep");
+            long recordingId = insert(
+                    jdbi, teacherId, sessionId, "not-a-file.mp4",
+                    nonEmptyDirectory, OffsetDateTime.now(),
+                    OffsetDateTime.now().plusDays(30));
+
+            RecordingManagementService service =
+                    new RecordingManagementService(jdbi);
+            LoginSession admin = session(adminId, "admin", UserRole.ADMIN);
+
+            assertThrows(UncheckedIOException.class,
+                    () -> service.delete(admin, recordingId));
+
+            assertEquals("stored", find(jdbi, recordingId).status());
+            assertTrue(service.logs(admin).stream()
+                    .noneMatch(entry -> entry.recordingFileId() == recordingId
+                            && "delete".equals(entry.action())));
+        }
+    }
 
     @Test
     void listsPurgesDeletesAndLogsRecordingsWithRetention() throws Exception {
@@ -93,4 +131,5 @@ class RecordingManagementServiceTest {
     private static LoginSession session(long id, String username, UserRole role) {
         return new LoginSession(UUID.randomUUID(), id, username, username, role, OffsetDateTime.now());
     }
+
 }

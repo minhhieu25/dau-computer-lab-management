@@ -4,12 +4,14 @@ import com.dau.labmanagement.server.network.tcp.ClientConnectionRegistry;
 import com.dau.labmanagement.shared.protocol.MessageType;
 import com.dau.labmanagement.shared.protocol.ProtocolFrame;
 import com.dau.labmanagement.shared.protocol.ProtocolVersion;
+import com.dau.labmanagement.shared.protocol.VideoQuality;
 import com.dau.labmanagement.shared.protocol.liveview.MonitorStartMessage;
 import com.dau.labmanagement.shared.protocol.liveview.MonitorStopMessage;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 import java.io.IOException;
 import java.net.Socket;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -44,9 +46,16 @@ public final class LiveViewService implements AutoCloseable {
 
     public synchronized void startMonitoring(String clientId)
             throws IOException {
+        startMonitoring(clientId, VideoQuality.P480);
+    }
+
+    public synchronized void startMonitoring(
+            String clientId, VideoQuality quality)
+            throws IOException {
 
         stopMonitoring();
 
+        Objects.requireNonNull(quality, "quality");
         Socket socket = connections.find(clientId)
                 .orElseThrow(() ->
                         new IOException("Client is not connected"));
@@ -68,7 +77,8 @@ public final class LiveViewService implements AutoCloseable {
                             MAPPER.valueToTree(
                                     new MonitorStartMessage(
                                             newStreamId,
-                                            receiver.localPort()))));
+                                            receiver.localPort(),
+                                            quality))));
 
             selectedClientId = clientId;
             selectedSocket = socket;

@@ -1,0 +1,11 @@
+- SKILL TẠO MỘT CÂY THƯ MỤC DỰ ÁN (TRÁNH TRƯỜNG HỢP AI ĐỌC LẠI CODE BASE)
+	Đã chạy rồi (chạy một lần):
+		npx gitnexus analyze
+		npx gitnexus setup
+	Mỗi dự án mới/cũ cần phải chạy:
+		gitnexus analyze
+
+- SKILL LÀM GIAO DIỆN (TASTE SKILL): npx skills add https://github.com/Leonxlnx/taste-skill
+
+- SKILL KIỂM TRA QUY TẮC THIẾT KẾ (Web Design Guidelines): npx skills add https://github.com/vercel-labs/agent-skills --skill web-design-guidelines
+

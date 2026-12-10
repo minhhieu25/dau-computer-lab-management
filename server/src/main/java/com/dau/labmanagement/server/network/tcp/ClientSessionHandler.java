@@ -10,6 +10,7 @@ import com.dau.labmanagement.shared.protocol.ProtocolFrame;
 import com.dau.labmanagement.shared.protocol.ProtocolVersion;
 import com.dau.labmanagement.shared.protocol.codec.TcpFrameCodec;
 import com.dau.labmanagement.shared.protocol.message.FileTransferResultMessage;
+import com.dau.labmanagement.shared.protocol.message.CollectionProgressMessage;
 import com.dau.labmanagement.shared.protocol.message.HelloAckMessage;
 import com.dau.labmanagement.shared.protocol.message.HelloMessage;
 import com.dau.labmanagement.shared.protocol.message.LoginAckMessage;
@@ -198,6 +199,21 @@ public final class ClientSessionHandler implements TcpConnectionHandler {
                                         frame, LockCommandResult.class);
                         lockGateway.acceptResult(
                                 clientId.toString(), socket, result);
+                    } else if (frame.type() == MessageType.COLLECTION_PROGRESS) {
+                        if (activeStudentSessionId == null) {
+                            throw new IOException(
+                                    "Student must be logged in to report collection progress");
+                        }
+                        try {
+                            CollectionProgressMessage progress =
+                                    TcpFrameCodec.payloadAs(
+                                            frame, CollectionProgressMessage.class);
+                            submissionService.reportTransferProgress(
+                                    activeStudentSessionId, progress);
+                        } catch (IllegalArgumentException | IllegalStateException exception) {
+                            throw new IOException(
+                                    "Invalid collection progress report", exception);
+                        }
                     } else if (frame.type() == MessageType.FILE_BEGIN) {
                         if (activeStudentSessionId == null || upload != null) {
                             throw new IOException(

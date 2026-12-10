@@ -11,6 +11,7 @@ import javafx.scene.Scene;
 import javafx.stage.Stage;
 import javafx.scene.layout.StackPane;
 import com.dau.labmanagement.client.controller.ClassroomLockOverlay;
+import com.dau.labmanagement.client.model.service.WindowsInputBlocker;
 
 import java.io.IOException;
 
@@ -18,6 +19,7 @@ import java.io.IOException;
 public final class ClientApp extends Application {
 
     private ClientNetworkRuntime networkRuntime;
+    private WindowsInputBlocker inputBlocker;
 
     @Override
     public void start(Stage stage) throws IOException {
@@ -25,8 +27,11 @@ public final class ClientApp extends Application {
                 ClientApp.class.getResource("/fxml/client-shell.fxml"));
         Parent root = loader.load();
         ClientShellController controller = loader.getController();
+        inputBlocker = new WindowsInputBlocker();
         networkRuntime = new ClientNetworkRuntime(controller::setNetworkStatus);
         controller.setLoginAction(networkRuntime::loginStudent);
+        networkRuntime.setAuthenticationRequiredConsumer(
+                controller::requireAuthentication);
 
         MonitoringWarning monitoringWarning =
                 new MonitoringWarning();
@@ -42,13 +47,33 @@ public final class ClientApp extends Application {
         ClassroomLockOverlay lockOverlay =
                 new ClassroomLockOverlay(shell, root);
 
-        networkRuntime.setLockOverlay(lockOverlay::apply);
+        networkRuntime.setLockOverlay((locked, message) -> {
+            if (locked) {
+                lockOverlay.apply(true, message);
+                inputBlocker.setBlocked(
+                        WindowsInputBlocker.Reason.CLASSROOM_LOCK, true);
+            } else {
+                inputBlocker.setBlocked(
+                        WindowsInputBlocker.Reason.CLASSROOM_LOCK, false);
+                lockOverlay.apply(false, message);
+            }
+        });
 
         ProjectionFocusView projection =
                 new ProjectionFocusView(stage, shell);
 
         networkRuntime.setProjectionCallbacks(
-                projection::setActive,
+                active -> {
+                    if (active) {
+                        projection.setActive(true);
+                        inputBlocker.setBlocked(
+                                WindowsInputBlocker.Reason.PROJECTION, true);
+                    } else {
+                        inputBlocker.setBlocked(
+                                WindowsInputBlocker.Reason.PROJECTION, false);
+                        projection.setActive(false);
+                    }
+                },
                 projection::acceptFrame);
 
         Scene scene = new Scene(projection.root(), 1180, 760);
@@ -63,8 +88,26 @@ public final class ClientApp extends Application {
 
     @Override
     public void stop() throws IOException {
-        if (networkRuntime != null) {
-            networkRuntime.close();
+        IOException failure = null;
+        try {
+            if (networkRuntime != null) {
+                networkRuntime.close();
+            }
+        } catch (IOException exception) {
+            failure = exception;
+        }
+        try {
+            if (inputBlocker != null) {
+                inputBlocker.close();
+            }
+        } catch (RuntimeException exception) {
+            if (failure == null) {
+                throw exception;
+            }
+            failure.addSuppressed(exception);
+        }
+        if (failure != null) {
+            throw failure;
         }
     }
 

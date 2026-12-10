@@ -14,6 +14,7 @@ import com.dau.labmanagement.server.network.tcp.ClientConnectionRegistry;
 import com.dau.labmanagement.shared.protocol.MessageType;
 import com.dau.labmanagement.shared.protocol.ProtocolFrame;
 import com.dau.labmanagement.shared.protocol.ProtocolVersion;
+import com.dau.labmanagement.shared.protocol.VideoQuality;
 import com.dau.labmanagement.shared.protocol.message.RecordingStatusMessage;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.jcodec.api.SequenceEncoder;
@@ -78,7 +79,14 @@ public final class ScreenRecordingService {
 
     public synchronized RecordingSession start(LoginSession teacher, String clientId)
             throws IOException {
+        return start(teacher, clientId, VideoQuality.P480);
+    }
+
+    public synchronized RecordingSession start(
+            LoginSession teacher, String clientId, VideoQuality quality)
+            throws IOException {
         requireTeacher(teacher);
+        Objects.requireNonNull(quality, "quality");
         if (activeRecording != null) {
             throw new IllegalStateException("A recording is already active.");
         }
@@ -135,7 +143,7 @@ public final class ScreenRecordingService {
 
         RecordingSession recording = new RecordingSession(
                 recordingId, clientId, teacher.userId(), startedAt,
-                destination, temporary, connection);
+                destination, temporary, connection, quality);
         try {
             recording.startEncoder();
             sendStatus(connection, MessageType.REC_START, recordingId);
@@ -286,6 +294,7 @@ public final class ScreenRecordingService {
         private final Path destination;
         private final Path temporary;
         private final ClientConnectionRegistry.ClientConnection connection;
+        private final VideoQuality quality;
         private final ArrayBlockingQueue<byte[]> frames = new ArrayBlockingQueue<>(10);
         private final CountDownLatch encoderReady = new CountDownLatch(1);
         private final AtomicBoolean acceptingFrames = new AtomicBoolean(true);
@@ -301,7 +310,8 @@ public final class ScreenRecordingService {
                 OffsetDateTime startedAt,
                 Path destination,
                 Path temporary,
-                ClientConnectionRegistry.ClientConnection connection) {
+                ClientConnectionRegistry.ClientConnection connection,
+                VideoQuality quality) {
             this.recordingId = recordingId;
             this.clientId = clientId;
             this.userId = userId;
@@ -309,6 +319,7 @@ public final class ScreenRecordingService {
             this.destination = destination;
             this.temporary = temporary;
             this.connection = connection;
+            this.quality = quality;
         }
 
         public long recordingId() {
@@ -374,7 +385,7 @@ public final class ScreenRecordingService {
                         throw new IOException("Live-view frame is not a valid JPEG image.");
                     }
                     encoder.encodeNativeFrame(AWTUtil.fromBufferedImageRGB(
-                            resize(decoded, WIDTH, HEIGHT)));
+                            resize(decoded, quality.width(), quality.height())));
                     frameCount.incrementAndGet();
                 }
                 encoder.finish();

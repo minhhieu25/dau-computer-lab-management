@@ -69,6 +69,7 @@ codec.
 | 20 | `METRIC` |
 | 21 | `LOSS_REPORT` |
 | 22 | `RESULT` |
+| 23 | `COLLECTION_PROGRESS` |
 
 `shared.protocol.MessageType` is the authoritative code-to-name mapping.
 
@@ -112,6 +113,13 @@ Both messages carry the same positive `recordingFileId` identifying the
 recording. The Client uses these messages to show or clear its recording
 warning; the video itself continues to use the live-view stream.
 
+### Projection and live-view quality
+
+The teacher selects either 480p (854x480) or 720p (1280x720) before starting a
+projection or live-view session. 480p is the default for compatibility and
+lower bandwidth use. The selected dimensions are carried in the corresponding
+start message; recording uses the active live-view dimensions.
+
 ### Submission collection (SC-011)
 
 After the teacher starts a collection, the Server sends `COLLECT_START` to each
@@ -119,12 +127,15 @@ selected, authenticated Client with `submissionSessionId`. The Client locks
 `D:\ThuMucDungChung\<MSSV>\NopBai` by temporarily denying write/delete access
 through Windows ACLs, then sends each file using `FILE_BEGIN` (`relativePath`,
 `collectionSessionId`, `lastFile`), `FILE_CHUNK` (`data`, Base64), and
-`FILE_END`. The Server accepts files only for the active collection assigned
-to that authenticated student and machine. A Client that cannot collect sends
-`RESULT` with `submissionSessionId`, `success: false`, and a message; the
-Server marks that student's submission failed. The Client restores the original
-ACLs after success or a handled failure. Force-terminating the Client while
-ACLs are changed can interrupt restoration and may require manual recovery.
+`FILE_END`. During transfer, the Client sends `COLLECTION_PROGRESS` with
+`collectionSessionId`, `bytesTransferred`, `totalBytes`, `filesCompleted`, and
+`totalFiles`. The Server accepts progress only for the active collection
+assigned to that authenticated student and machine. A Client that cannot
+collect sends `RESULT` with `submissionSessionId`, `success: false`, and a
+message; the Server marks that student's submission failed. The Client
+restores the original ACLs after success or a handled failure.
+Force-terminating the Client while ACLs are changed can interrupt restoration
+and may require manual recovery.
 
 ## 6. Heartbeat
 

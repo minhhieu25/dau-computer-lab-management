@@ -3,6 +3,7 @@ package com.dau.labmanagement.server.controller;
 import com.dau.labmanagement.server.model.service.LoginSession;
 import com.dau.labmanagement.server.model.service.dashboard.MachineSessionRegistry;
 import com.dau.labmanagement.server.network.tcp.ProjectionGateway;
+import com.dau.labmanagement.shared.protocol.VideoQuality;
 
 import javafx.animation.KeyFrame;
 import javafx.animation.Timeline;
@@ -13,6 +14,7 @@ import javafx.geometry.Pos;
 import javafx.scene.control.*;
 import javafx.scene.layout.*;
 import javafx.util.Duration;
+import javafx.util.StringConverter;
 
 import java.util.Locale;
 import java.util.Objects;
@@ -37,6 +39,7 @@ public final class ProjectionView extends VBox {
             new Button("Dừng trình chiếu");
 
     private final TableView<ClientRow> table = new TableView<>();
+    private final ComboBox<VideoQuality> qualitySelector = new ComboBox<>();
 
     private final Timeline refreshTimer;
 
@@ -72,6 +75,24 @@ public final class ProjectionView extends VBox {
                 metricCard("Băng thông", bandwidthValue));
 
         startButton.getStyleClass().add("primary-button");
+        qualitySelector.getItems().setAll(VideoQuality.values());
+        qualitySelector.setValue(VideoQuality.P480);
+        qualitySelector.setConverter(new StringConverter<>() {
+            @Override
+            public String toString(VideoQuality quality) {
+                return quality == null ? "" : quality.label();
+            }
+
+            @Override
+            public VideoQuality fromString(String value) {
+                return java.util.Arrays.stream(VideoQuality.values())
+                        .filter(quality -> quality.label().equals(value))
+                        .findFirst()
+                        .orElseThrow(() -> new IllegalArgumentException(
+                                "Unsupported video quality: " + value));
+            }
+        });
+        qualitySelector.setPrefWidth(120);
 
         stopButton.setStyle(
                 "-fx-background-color: #DC2626;"
@@ -83,7 +104,12 @@ public final class ProjectionView extends VBox {
         startButton.setOnAction(event -> startProjection());
         stopButton.setOnAction(event -> stopProjection());
 
-        HBox controls = new HBox(12, startButton, stopButton);
+        HBox controls = new HBox(
+                12,
+                new Label("Chất lượng"),
+                qualitySelector,
+                startButton,
+                stopButton);
         controls.setAlignment(Pos.CENTER_LEFT);
 
         feedback.setWrapText(true);
@@ -242,7 +268,9 @@ public final class ProjectionView extends VBox {
             return;
         }
 
-        executeAction(() -> gateway.start(teacher),
+        VideoQuality quality = Objects.requireNonNull(
+                qualitySelector.getValue(), "quality");
+        executeAction(() -> gateway.start(teacher, quality),
                 "Đã bắt đầu trình chiếu.");
     }
 
@@ -386,6 +414,7 @@ public final class ProjectionView extends VBox {
                             busy || active || connected.isEmpty());
 
                     stopButton.setDisable(busy || !active);
+                    qualitySelector.setDisable(busy || active);
                 });
 
             } catch (RuntimeException exception) {

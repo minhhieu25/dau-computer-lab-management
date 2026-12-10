@@ -14,6 +14,8 @@ application {
 
 dependencies {
     implementation(project(":shared"))
+    implementation(libs.jna)
+    implementation(libs.jna.platform)
 
     implementation(libs.slf4j.api)
     runtimeOnly(libs.logback.classic)

@@ -2,6 +2,7 @@ package com.dau.labmanagement.shared.protocol.projection;
 
 import java.util.Objects;
 import java.util.UUID;
+import com.dau.labmanagement.shared.protocol.VideoQuality;
 
 /** Starts a multicast projection session. */
 public record ProjectionStartMessage(
@@ -21,21 +22,26 @@ public record ProjectionStartMessage(
                     "Unsupported multicast endpoint");
         }
 
-        if (width != ProjectionConfig.WIDTH
-                || height != ProjectionConfig.HEIGHT
-                || fps != ProjectionConfig.FPS) {
+        if (fps != ProjectionConfig.FPS) {
             throw new IllegalArgumentException(
                     "Unsupported projection configuration");
         }
+        VideoQuality.fromDimensions(width, height);
     }
 
     public static ProjectionStartMessage create(UUID sessionId) {
+        return create(sessionId, VideoQuality.P480);
+    }
+
+    public static ProjectionStartMessage create(
+            UUID sessionId, VideoQuality quality) {
+        Objects.requireNonNull(quality, "quality");
         return new ProjectionStartMessage(
                 sessionId,
                 ProjectionConfig.GROUP,
                 ProjectionConfig.PORT,
-                ProjectionConfig.WIDTH,
-                ProjectionConfig.HEIGHT,
+                quality.width(),
+                quality.height(),
                 ProjectionConfig.FPS
         );
     }

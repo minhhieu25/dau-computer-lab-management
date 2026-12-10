@@ -71,11 +71,19 @@ public final class ClientProjectionController implements AutoCloseable {
 
             activeSessionId = sessionId;
 
-            focusConsumer.accept(true);
+            RuntimeException focusFailure = null;
+            try {
+                focusConsumer.accept(true);
+            } catch (RuntimeException exception) {
+                focusFailure = exception;
+            }
 
             receiver.start();
 
-            statusConsumer.accept("Projection is active");
+            statusConsumer.accept(focusFailure == null
+                    ? "Projection is active"
+                    : "Projection is active, but input blocking failed: "
+                            + focusFailure.getMessage());
 
         } catch (IOException | RuntimeException exception) {
 

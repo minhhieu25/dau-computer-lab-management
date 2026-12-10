@@ -4,6 +4,7 @@ import com.dau.labmanagement.server.model.service.LoginSession;
 import com.dau.labmanagement.server.model.service.LoginSessionRegistry;
 import com.dau.labmanagement.server.model.service.projection.*;
 import com.dau.labmanagement.shared.protocol.*;
+import com.dau.labmanagement.shared.protocol.VideoQuality;
 import com.dau.labmanagement.shared.protocol.codec.TcpFrameCodec;
 import com.dau.labmanagement.shared.protocol.projection.*;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -85,12 +86,19 @@ public final class ProjectionGateway implements AutoCloseable {
     public synchronized ProjectionStartMessage start(
             LoginSession teacher
     ) throws IOException, AWTException {
+        return start(teacher, VideoQuality.P480);
+    }
+
+    public synchronized ProjectionStartMessage start(
+            LoginSession teacher,
+            VideoQuality quality
+    ) throws IOException, AWTException {
 
         if (closed) {
             throw new IllegalStateException("Projection gateway is closed");
         }
 
-        ProjectionStartMessage session = service.start(teacher);
+        ProjectionStartMessage session = service.start(teacher, quality);
 
         try {
             NetworkInterface networkInterface =

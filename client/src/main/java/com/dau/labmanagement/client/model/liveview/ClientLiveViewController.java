@@ -122,6 +122,7 @@ public final class ClientLiveViewController implements AutoCloseable {
                         stream,
                         serverAddress,
                         message.udpPort(),
+                        message.quality(),
                         () -> onSenderStopped(stream));
 
                 sender.start();

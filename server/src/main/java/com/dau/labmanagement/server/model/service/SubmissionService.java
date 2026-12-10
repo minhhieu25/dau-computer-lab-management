@@ -6,6 +6,7 @@ import com.dau.labmanagement.server.network.tcp.ClientConnectionRegistry;
 import com.dau.labmanagement.shared.protocol.MessageType;
 import com.dau.labmanagement.shared.protocol.ProtocolFrame;
 import com.dau.labmanagement.shared.protocol.ProtocolVersion;
+import com.dau.labmanagement.shared.protocol.message.CollectionProgressMessage;
 import com.dau.labmanagement.shared.protocol.message.CollectionStartMessage;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.jdbi.v3.core.Jdbi;
@@ -18,6 +19,8 @@ import java.nio.file.*;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentMap;
 
 /** Persists collection rounds and receives student files into ThuBai. */
 public final class SubmissionService {
@@ -27,6 +30,8 @@ public final class SubmissionService {
     private final Jdbi jdbi;
     private final Path root;
     private final ClientConnectionRegistry clientConnections;
+    private final ConcurrentMap<Long, TransferProgressState> transferProgress =
+            new ConcurrentHashMap<>();
 
     public SubmissionService(Jdbi jdbi) {
         this(jdbi, Path.of(System.getProperty("user.dir"), "ThuBai"), null);
@@ -128,11 +133,91 @@ public final class SubmissionService {
                 dao -> dao.progressForTeacher(teacher.userId()));
     }
 
+    public List<SubmissionTargetProgress> detailedProgress(
+            LoginSession teacher, long collectionSessionId) {
+        requireTeacher(teacher);
+        SubmissionSessionRow session = jdbi.withExtension(
+                SubmissionSessionDao.class,
+                dao -> dao.findById(collectionSessionId).orElseThrow(
+                        () -> new IllegalArgumentException("Đợt thu không tồn tại.")));
+        if (!Objects.equals(session.userId(), teacher.userId())) {
+            throw new SecurityException("Không có quyền xem đợt thu này.");
+        }
+
+        return jdbi.withExtension(
+                        SubmissionDao.class,
+                        dao -> dao.findTargetsBySession(collectionSessionId))
+                .stream()
+                .map(target -> detailedProgressFor(target, collectionSessionId))
+                .toList();
+    }
+
+    public void reportTransferProgress(
+            long studentSessionId, CollectionProgressMessage progress) {
+        Objects.requireNonNull(progress, "progress");
+        SubmissionSessionRow collection = jdbi.withExtension(
+                SubmissionSessionDao.class,
+                dao -> dao.findById(progress.collectionSessionId()).orElseThrow(
+                        () -> new IllegalArgumentException("Đợt thu không tồn tại.")));
+        if (!"collecting".equalsIgnoreCase(collection.status())) {
+            throw new IllegalStateException("Đợt thu đã kết thúc.");
+        }
+        StudentSessionRow student = jdbi.withExtension(
+                StudentSessionDao.class,
+                dao -> dao.findById(studentSessionId).orElseThrow(
+                        () -> new IllegalArgumentException("Student session not found.")));
+        SubmissionRow target = jdbi.withExtension(
+                SubmissionDao.class,
+                dao -> dao.findBySessionAndTarget(
+                        progress.collectionSessionId(),
+                        student.userId(),
+                        student.machineId()).orElseThrow(
+                        () -> new IllegalArgumentException(
+                                "Progress does not match an active collection target.")));
+        if ("failed".equalsIgnoreCase(target.status())) {
+            throw new IllegalStateException(
+                    "A failed submission cannot report transfer progress.");
+        }
+
+        transferProgress.compute(target.submissionId(), (submissionId, previous) -> {
+            if (previous != null
+                    && (previous.collectionSessionId() != progress.collectionSessionId()
+                    || previous.totalBytes() != progress.totalBytes()
+                    || previous.totalFiles() != progress.totalFiles()
+                    || progress.bytesTransferred() < previous.bytesTransferred()
+                    || progress.filesCompleted() < previous.filesCompleted())) {
+                throw new IllegalArgumentException(
+                        "Collection progress must be consistent and monotonic.");
+            }
+
+            long now = System.nanoTime();
+            double rate = previous == null ? 0 : previous.bytesPerSecond();
+            if (previous != null && now > previous.updatedAtNanos()) {
+                double currentRate = (progress.bytesTransferred()
+                        - previous.bytesTransferred()) * 1_000_000_000.0
+                        / (now - previous.updatedAtNanos());
+                if (currentRate > 0) {
+                    rate = rate == 0 ? currentRate : rate * 0.5 + currentRate * 0.5;
+                }
+            }
+            return new TransferProgressState(
+                    progress.collectionSessionId(),
+                    progress.bytesTransferred(),
+                    progress.totalBytes(),
+                    progress.filesCompleted(),
+                    progress.totalFiles(),
+                    rate,
+                    now);
+        });
+    }
+
     public void finishCollection(LoginSession teacher, long sessionId) {
         requireTeacher(teacher);
         int changed = jdbi.withExtension(SubmissionSessionDao.class,
                 dao -> dao.endSession(sessionId, teacher.userId()));
         if (changed == 0) throw new IllegalArgumentException("Đợt thu không tồn tại hoặc đã kết thúc.");
+        transferProgress.entrySet().removeIf(
+                entry -> entry.getValue().collectionSessionId() == sessionId);
     }
 
     public Upload begin(
@@ -193,6 +278,7 @@ public final class SubmissionService {
         try { upload.output.close(); Files.deleteIfExists(upload.temporary); }
         catch (IOException ignored) { }
         jdbi.useExtension(SubmissionDao.class, dao -> dao.updateStatus(upload.submissionId, "failed"));
+        transferProgress.remove(upload.submissionId);
     }
 
     public boolean failCollection(long studentSessionId, long collectionSessionId) {
@@ -207,13 +293,71 @@ public final class SubmissionService {
         if (submission == null || submission.submissionSessionId() != collectionSessionId) {
             return false;
         }
-        return jdbi.withExtension(SubmissionDao.class,
+        boolean failed = jdbi.withExtension(SubmissionDao.class,
                 dao -> dao.updateStatus(submission.submissionId(), "failed") > 0);
+        if (failed) {
+            transferProgress.remove(submission.submissionId());
+        }
+        return failed;
     }
 
     private void failTarget(long submissionId) {
         jdbi.useExtension(SubmissionDao.class,
                 dao -> dao.updateStatus(submissionId, "failed"));
+        transferProgress.remove(submissionId);
+    }
+
+    private SubmissionTargetProgress detailedProgressFor(
+            SubmissionTargetRow target, long collectionSessionId) {
+        TransferProgressState state = transferProgress.get(target.submissionId());
+        if (state != null && state.collectionSessionId() != collectionSessionId) {
+            state = null;
+        }
+
+        long storedFiles = target.filesStored() == null ? 0 : target.filesStored();
+        long storedBytes = target.bytesStored() == null ? 0 : target.bytesStored();
+        String status = "Đang chờ";
+        long transferred = 0;
+        long totalBytes = 0;
+        long filesCompleted = 0;
+        long totalFiles = 0;
+        double rate = 0;
+
+        if ("submitted".equalsIgnoreCase(target.status())) {
+            status = "Đã nộp";
+            transferred = storedBytes;
+            totalBytes = storedBytes;
+            filesCompleted = storedFiles;
+            totalFiles = storedFiles;
+        } else if ("failed".equalsIgnoreCase(target.status())) {
+            status = "Thất bại";
+        }
+
+        if (state != null) {
+            transferred = state.bytesTransferred();
+            totalBytes = state.totalBytes();
+            filesCompleted = state.filesCompleted();
+            totalFiles = state.totalFiles();
+            rate = state.bytesPerSecond();
+            if (!"failed".equalsIgnoreCase(target.status())
+                    && !"submitted".equalsIgnoreCase(target.status())) {
+                status = transferred > 0 || filesCompleted > 0
+                        ? "Đang truyền" : "Đang chuẩn bị";
+            }
+        }
+
+        return new SubmissionTargetProgress(
+                target.submissionId(),
+                target.studentId(),
+                target.studentName(),
+                target.hostname(),
+                target.ipAddress(),
+                status,
+                transferred,
+                totalBytes,
+                filesCompleted,
+                totalFiles,
+                rate);
     }
 
     private String sessionName(long id) {
@@ -255,5 +399,15 @@ public final class SubmissionService {
     }
 
     private record CollectionTargets(long sessionId, List<Target> targets) {
+    }
+
+    private record TransferProgressState(
+            long collectionSessionId,
+            long bytesTransferred,
+            long totalBytes,
+            int filesCompleted,
+            int totalFiles,
+            double bytesPerSecond,
+            long updatedAtNanos) {
     }
 }

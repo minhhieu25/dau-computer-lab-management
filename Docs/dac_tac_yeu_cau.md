@@ -31,7 +31,7 @@ BR-02 (Khóa/Mở khóa không gian học): Giảng viên có thể khóa toàn 
 
 BR-03 (Trình chiếu & Giám sát màn hình):
 - Trình chiếu: Phát hình ảnh từ màn hình giảng viên tới toàn bộ máy sinh viên bằng một luồng chung (Multicast). Giảng viên bắt đầu và dừng trình chiếu trên Server. Trong lúc trình chiếu, sinh viên ở Focus Mode (khóa Alt+Tab, vô hiệu hóa chuột) để tập trung xem.
-- Giám sát màn hình (Live-view): Giảng viên chọn xem trực tiếp màn hình của một sinh viên bất kỳ. Hình ảnh chỉ truyền từ máy sinh viên đó về Server (Unicast), không máy sinh viên nào khác nhận được. Chất lượng hình ảnh là 480p (854x480), 5 FPS. Giảng viên có thể bấm ghi hình lại luồng Live-view này; file ghi hình (.mp4, 480p) được lưu trữ hoàn toàn trên PC Server. Giảng viên có thể dừng giám sát và dừng ghi hình bất kỳ lúc nào.
+- Chất lượng hình ảnh cho trình chiếu và Live-view có hai lựa chọn: 480p (854x480) và 720p (1280x720), mặc định 480p để giảm tải mạng. Live-view chạy ở 5 FPS; ghi hình (.mp4) dùng độ phân giải đang chọn và lưu hoàn toàn trên PC Server. Giảng viên có thể dừng giám sát và dừng ghi hình bất kỳ lúc nào.
 
 Nhóm Yêu cầu Quản lý Tài liệu Đồ án (Luồng Server <-> Client)
 

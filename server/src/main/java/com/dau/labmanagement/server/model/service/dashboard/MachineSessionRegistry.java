@@ -38,6 +38,28 @@ public final class MachineSessionRegistry {
                 seatLabel, clock.instant()));
     }
 
+    public void restoreOffline(
+            String clientId,
+            String hostname,
+            String ipAddress,
+            String seatLabel,
+            Instant lastHeartbeat,
+            Double rttMillis,
+            Double packetLossPercent) {
+        if (clientId == null || clientId.isBlank()) {
+            throw new IllegalArgumentException("Invalid clientId");
+        }
+        Instant restoredHeartbeat = Objects.requireNonNull(
+                lastHeartbeat, "lastHeartbeat");
+        Session offline = new Session(
+                clientId, hostname, ipAddress, seatLabel, restoredHeartbeat);
+        offline.lastHeartbeat = restoredHeartbeat;
+        offline.rttMillis = rttMillis;
+        offline.packetLossPercent = packetLossPercent;
+        offline.connected = false;
+        sessions.putIfAbsent(clientId, offline);
+    }
+
     public boolean heartbeat(
             String clientId,
             long sequence,

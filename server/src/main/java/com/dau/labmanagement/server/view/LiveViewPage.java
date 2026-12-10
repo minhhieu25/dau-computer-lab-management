@@ -8,6 +8,7 @@ import com.dau.labmanagement.server.model.service.liveview.LiveViewMetrics;
 import com.dau.labmanagement.server.model.service.LoginSession;
 import com.dau.labmanagement.server.model.service.recording.ScreenRecordingService;
 import com.dau.labmanagement.server.model.service.recording.ScreenRecordingService.RecordingSession;
+import com.dau.labmanagement.shared.protocol.VideoQuality;
 
 import javafx.animation.KeyFrame;
 import javafx.animation.Timeline;
@@ -18,6 +19,7 @@ import javafx.scene.image.Image;
 import javafx.scene.image.ImageView;
 import javafx.scene.layout.*;
 import javafx.util.Duration;
+import javafx.util.StringConverter;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
@@ -69,6 +71,7 @@ public final class LiveViewPage extends VBox {
 
     private final Label recordingStatus =
             new Label("Chưa ghi hình");
+    private final ComboBox<VideoQuality> qualitySelector = new ComboBox<>();
 
     private final Timeline frameTimer;
     private final Timeline machineTimer;
@@ -119,6 +122,24 @@ public final class LiveViewPage extends VBox {
         stop.setOnAction(event -> stopMonitoring());
         startRecording.setOnAction(event -> startRecording());
         stopRecording.setOnAction(event -> stopRecording(true));
+        qualitySelector.getItems().setAll(VideoQuality.values());
+        qualitySelector.setValue(VideoQuality.P480);
+        qualitySelector.setConverter(new StringConverter<>() {
+            @Override
+            public String toString(VideoQuality quality) {
+                return quality == null ? "" : quality.label();
+            }
+
+            @Override
+            public VideoQuality fromString(String value) {
+                return java.util.Arrays.stream(VideoQuality.values())
+                        .filter(quality -> quality.label().equals(value))
+                        .findFirst()
+                        .orElseThrow(() -> new IllegalArgumentException(
+                                "Unsupported video quality: " + value));
+            }
+        });
+        qualitySelector.setPrefWidth(120);
 
         search.textProperty().addListener(
                 (observable, oldValue, newValue) ->
@@ -284,7 +305,8 @@ public final class LiveViewPage extends VBox {
                 + "-fx-text-fill: white;"
                 + "-fx-font-weight: bold;");
 
-        HBox actions = new HBox(10, start, stop);
+        HBox actions = new HBox(
+                10, new Label("Chất lượng"), qualitySelector, start, stop);
         startRecording.setStyle(
                 "-fx-background-color: #7F1D1D;"
                 + "-fx-text-fill: white;"
@@ -403,7 +425,7 @@ public final class LiveViewPage extends VBox {
         }
 
         try {
-            service.startMonitoring(selected.clientId());
+            service.startMonitoring(selected.clientId(), qualitySelector.getValue());
 
             clearPreview();
 
@@ -531,6 +553,7 @@ public final class LiveViewPage extends VBox {
                 || service.latestFrame() == null
                 || recording != null);
         stopRecording.setDisable(recording == null);
+        qualitySelector.setDisable(activeClientId != null || recording != null);
     }
 
     private void startRecording() {
@@ -540,8 +563,10 @@ public final class LiveViewPage extends VBox {
             return;
         }
         try {
-            recording = recordingService.start(teacher, clientId);
-            recordingStatus.setText("ĐANG GHI HÌNH · 854×480 · 5 FPS");
+            VideoQuality quality = qualitySelector.getValue();
+            recording = recordingService.start(teacher, clientId, quality);
+            recordingStatus.setText(
+                    "ĐANG GHI HÌNH · " + quality.label() + " · 5 FPS");
         } catch (IOException | RuntimeException exception) {
             recordingStatus.setText("Không thể bắt đầu ghi hình.");
             showRecordingError(exception.getMessage());
