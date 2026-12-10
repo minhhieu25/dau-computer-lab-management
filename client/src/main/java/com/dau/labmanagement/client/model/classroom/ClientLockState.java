@@ -69,7 +69,10 @@ public final class ClientLockState {
                     command.sequence(),
                     false,
                     locked,
-                    "Could not apply overlay");
+                    exception.getMessage() == null
+                            ? "Could not apply classroom lock"
+                            : "Could not apply classroom lock: "
+                                    + exception.getMessage());
         }
 
         lastCommand = command;

@@ -50,13 +50,8 @@ public final class ClientApp extends Application {
         networkRuntime.setLockOverlay((locked, message) -> {
             if (locked) {
                 lockOverlay.apply(true, message);
-                try {
-                    inputBlocker.setBlocked(
-                            WindowsInputBlocker.Reason.CLASSROOM_LOCK, true);
-                } catch (RuntimeException exception) {
-                    lockOverlay.apply(false, "");
-                    throw exception;
-                }
+                inputBlocker.setBlocked(
+                        WindowsInputBlocker.Reason.CLASSROOM_LOCK, true);
             } else {
                 inputBlocker.setBlocked(
                         WindowsInputBlocker.Reason.CLASSROOM_LOCK, false);
@@ -71,13 +66,8 @@ public final class ClientApp extends Application {
                 active -> {
                     if (active) {
                         projection.setActive(true);
-                        try {
-                            inputBlocker.setBlocked(
-                                    WindowsInputBlocker.Reason.PROJECTION, true);
-                        } catch (RuntimeException exception) {
-                            projection.setActive(false);
-                            throw exception;
-                        }
+                        inputBlocker.setBlocked(
+                                WindowsInputBlocker.Reason.PROJECTION, true);
                     } else {
                         inputBlocker.setBlocked(
                                 WindowsInputBlocker.Reason.PROJECTION, false);

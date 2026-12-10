@@ -48,21 +48,8 @@ public final class ScreenCaptureAgent {
         BufferedImage source =
                 robot.createScreenCapture(screenBounds);
 
-        BufferedImage resized = new BufferedImage(
-                width, height, BufferedImage.TYPE_INT_RGB);
-
-        Graphics2D graphics = resized.createGraphics();
-
-        try {
-            graphics.setRenderingHint(
-                    RenderingHints.KEY_INTERPOLATION,
-                    RenderingHints.VALUE_INTERPOLATION_BILINEAR);
-
-            graphics.drawImage(
-                    source, 0, 0, WIDTH, HEIGHT, null);
-        } finally {
-            graphics.dispose();
-        }
+        BufferedImage resized = resizeForQuality(source, width, height);
+        source.flush();
 
         ImageWriter writer =
                 ImageIO.getImageWritersByFormatName("jpeg").next();
@@ -95,5 +82,24 @@ public final class ScreenCaptureAgent {
         }
 
         return output.toByteArray();
+    }
+
+    static BufferedImage resizeForQuality(
+            BufferedImage source, int width, int height) {
+        BufferedImage resized = new BufferedImage(
+                width, height, BufferedImage.TYPE_INT_RGB);
+        Graphics2D graphics = resized.createGraphics();
+        try {
+            graphics.setRenderingHint(
+                    RenderingHints.KEY_INTERPOLATION,
+                    RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+            graphics.drawImage(source, 0, 0, width, height, null);
+            return resized;
+        } catch (RuntimeException exception) {
+            resized.flush();
+            throw exception;
+        } finally {
+            graphics.dispose();
+        }
     }
 }

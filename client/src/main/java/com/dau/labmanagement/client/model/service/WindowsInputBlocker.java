@@ -70,7 +70,7 @@ public final class WindowsInputBlocker implements AutoCloseable {
                     reasons.remove(reason);
                 }
                 throw new IllegalStateException(
-                        "Windows could not change system input blocking.");
+                        "Windows user32!BlockInput returned FALSE.");
             }
             blocked = shouldBlockInput;
         });
@@ -82,7 +82,12 @@ public final class WindowsInputBlocker implements AutoCloseable {
             throw new IllegalStateException(
                     "System input blocking is supported only on Windows.");
         }
-        return NativeUser32.INSTANCE.BlockInput(block ? 1 : 0) != 0;
+        try {
+            return NativeUser32.INSTANCE.BlockInput(block ? 1 : 0) != 0;
+        } catch (LinkageError error) {
+            throw new IllegalStateException(
+                    "Could not load or call Windows user32!BlockInput.", error);
+        }
     }
 
     private interface NativeUser32 extends StdCallLibrary {

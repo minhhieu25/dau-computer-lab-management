@@ -149,6 +149,11 @@ public final class ClientMessageDispatcher implements AutoCloseable {
             result = lockState.apply(command);
         }
 
+        if (!result.success()) {
+            LOG.warn("Could not apply classroom lock command {}: {}",
+                    command.commandId(), result.detail());
+        }
+
         client.send(new ProtocolFrame(
                 MessageType.RESULT,
                 ProtocolVersion.CURRENT,
