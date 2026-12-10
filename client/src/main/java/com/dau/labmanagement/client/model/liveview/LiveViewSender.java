@@ -1,5 +1,6 @@
 package com.dau.labmanagement.client.model.liveview;
 
+import com.dau.labmanagement.shared.protocol.VideoQuality;
 import com.dau.labmanagement.shared.protocol.liveview.LiveViewPacketCodec;
 import com.dau.labmanagement.shared.protocol.liveview.MjpegPacketizer;
 
@@ -21,6 +22,7 @@ public final class LiveViewSender implements AutoCloseable {
     private final InetAddress serverAddress;
     private final int serverPort;
     private final Runnable onStopped;
+    private final VideoQuality quality;
 
     private final AtomicBoolean running = new AtomicBoolean();
 
@@ -32,10 +34,20 @@ public final class LiveViewSender implements AutoCloseable {
             InetAddress serverAddress,
             int serverPort,
             Runnable onStopped) {
+        this(streamId, serverAddress, serverPort, VideoQuality.P480, onStopped);
+    }
+
+    public LiveViewSender(
+            UUID streamId,
+            InetAddress serverAddress,
+            int serverPort,
+            VideoQuality quality,
+            Runnable onStopped) {
 
         this.streamId = streamId;
         this.serverAddress = serverAddress;
         this.serverPort = serverPort;
+        this.quality = java.util.Objects.requireNonNull(quality);
         this.onStopped = onStopped;
     }
 
@@ -61,7 +73,7 @@ public final class LiveViewSender implements AutoCloseable {
             socket = udpSocket;
 
             ScreenCaptureAgent capture =
-                    new ScreenCaptureAgent();
+                    new ScreenCaptureAgent(quality);
 
             while (running.get()) {
                 long started = System.nanoTime();

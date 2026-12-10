@@ -1,5 +1,7 @@
 package com.dau.labmanagement.client.model.liveview;
 
+import com.dau.labmanagement.shared.protocol.VideoQuality;
+
 import java.awt.AWTException;
 import java.awt.Graphics2D;
 import java.awt.Rectangle;
@@ -24,8 +26,19 @@ public final class ScreenCaptureAgent {
 
     private final Robot robot;
     private final Rectangle screenBounds;
+    private final int width;
+    private final int height;
 
     public ScreenCaptureAgent() throws AWTException {
+        this(VideoQuality.P480);
+    }
+
+    public ScreenCaptureAgent(VideoQuality quality) throws AWTException {
+        if (quality == null) {
+            throw new IllegalArgumentException("Video quality is required");
+        }
+        width = quality.width();
+        height = quality.height();
         robot = new Robot();
         screenBounds = new Rectangle(
                 Toolkit.getDefaultToolkit().getScreenSize());
@@ -36,7 +49,7 @@ public final class ScreenCaptureAgent {
                 robot.createScreenCapture(screenBounds);
 
         BufferedImage resized = new BufferedImage(
-                WIDTH, HEIGHT, BufferedImage.TYPE_INT_RGB);
+                width, height, BufferedImage.TYPE_INT_RGB);
 
         Graphics2D graphics = resized.createGraphics();
 

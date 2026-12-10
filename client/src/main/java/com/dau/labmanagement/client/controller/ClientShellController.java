@@ -143,7 +143,7 @@ public final class ClientShellController {
                 && result.studentId() != null && result.fullName() != null) {
             authenticatedStudentId = result.studentId();
             authenticatedFullName = result.fullName();
-            feedback.setText("Đăng nhập thành công.");
+            feedback.setText("Định danh thành công.");
             feedback.getStyleClass().removeAll("muted", "login-error");
             feedback.getStyleClass().add("login-success");
             identity.setText(authenticatedFullName + " · MSSV " + authenticatedStudentId);
@@ -184,6 +184,23 @@ public final class ClientShellController {
             return;
         }
         Platform.runLater(() -> clientStatus.setText("Client · " + status));
+    }
+
+    public void requireAuthentication() {
+        Platform.runLater(() -> {
+            authenticatedStudentId = null;
+            authenticatedFullName = null;
+            identity.setText("");
+            studentIdInput.setDisable(false);
+            passwordInput.clear();
+            passwordInput.setDisable(false);
+            loginButton.setDisable(false);
+            feedback.setText("Kết nối đã thay đổi. Vui lòng đăng nhập lại.");
+            feedback.getStyleClass().removeAll("login-success", "login-error");
+            if (!feedback.getStyleClass().contains("muted")) {
+                feedback.getStyleClass().add("muted");
+            }
+        });
     }
 
     /** Supplies the real network login operation after the shell is loaded. */

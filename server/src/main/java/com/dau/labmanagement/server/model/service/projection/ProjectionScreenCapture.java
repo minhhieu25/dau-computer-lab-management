@@ -1,6 +1,7 @@
 package com.dau.labmanagement.server.model.service.projection;
 
 import com.dau.labmanagement.shared.protocol.projection.ProjectionConfig;
+import com.dau.labmanagement.shared.protocol.VideoQuality;
 
 import javax.imageio.IIOImage;
 import javax.imageio.ImageIO;
@@ -22,8 +23,17 @@ import java.io.IOException;
 public final class ProjectionScreenCapture {
 
     private final Robot robot;
+    private final int width;
+    private final int height;
 
     public ProjectionScreenCapture() throws AWTException {
+        this(ProjectionConfig.WIDTH, ProjectionConfig.HEIGHT);
+    }
+
+    public ProjectionScreenCapture(int width, int height) throws AWTException {
+        VideoQuality.fromDimensions(width, height);
+        this.width = width;
+        this.height = height;
         robot = new Robot();
     }
 
@@ -34,8 +44,8 @@ public final class ProjectionScreenCapture {
         BufferedImage source = robot.createScreenCapture(bounds);
 
         BufferedImage resized = new BufferedImage(
-                ProjectionConfig.WIDTH,
-                ProjectionConfig.HEIGHT,
+                width,
+                height,
                 BufferedImage.TYPE_INT_RGB);
 
         Graphics2D graphics = resized.createGraphics();

@@ -59,12 +59,37 @@ public final class DashboardDatabaseService
     }
 
     public void start() {
+        loadKnownMachines();
         executor.scheduleWithFixedDelay(
                 this::synchronize,
                 0,
                 3,
                 TimeUnit.SECONDS
         );
+    }
+
+    private void loadKnownMachines() {
+        try {
+            for (MachineRow machine : jdbi.withExtension(
+                    MachineDao.class, MachineDao::findAll)) {
+                Instant lastHeartbeat = machine.lastSeenAt() == null
+                        ? Instant.EPOCH
+                        : machine.lastSeenAt().toInstant();
+                registry.restoreOffline(
+                        machine.machineGuid().toString(),
+                        machine.hostname(),
+                        machine.ipAddress(),
+                        machine.seatLabel(),
+                        lastHeartbeat,
+                        machine.lastRttMs() == null
+                                ? null : machine.lastRttMs().doubleValue(),
+                        machine.packetLossPercent() == null
+                                ? null : machine.packetLossPercent().doubleValue());
+            }
+        } catch (RuntimeException exception) {
+            LOG.error("Cannot restore known machines from the database", exception);
+            throw exception;
+        }
     }
 
     private void synchronize() {

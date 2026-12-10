@@ -36,6 +36,30 @@ class MachineSessionRegistryTest {
     }
 
     @Test
+    void restoresKnownMachinesAsOfflineAndDoesNotReplaceLiveSessions() {
+        var registry = createRegistry();
+        Instant lastSeen = Instant.parse("2025-12-31T23:59:00Z");
+
+        registry.restoreOffline(
+                "pc01", "PC-01", "192.168.1.10", "A01",
+                lastSeen, 24.0, 0.5);
+
+        var restored = registry.snapshots().getFirst();
+        assertEquals(MachineStatus.OFFLINE, restored.status());
+        assertEquals("192.168.1.10", restored.ipAddress());
+        assertEquals(lastSeen, restored.lastHeartbeat());
+        assertEquals(24.0, restored.rttMillis());
+
+        registry.register("pc01", "PC-01-new", "192.168.1.11", "A01");
+        registry.restoreOffline(
+                "pc01", "stale-name", "192.168.1.99", "A99",
+                lastSeen, 99.0, 5.0);
+
+        assertEquals("PC-01-new", registry.snapshots().getFirst().hostname());
+        assertEquals(MachineStatus.ONLINE, registry.snapshots().getFirst().status());
+    }
+
+    @Test
     void heartbeatUpdatesMetrics() {
 
         var registry = createRegistry();

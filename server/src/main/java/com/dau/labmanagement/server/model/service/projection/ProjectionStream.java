@@ -31,7 +31,8 @@ public final class ProjectionStream implements AutoCloseable {
         Objects.requireNonNull(session);
         this.failureHandler = Objects.requireNonNull(failureHandler);
 
-        capture = new ProjectionScreenCapture();
+        capture = new ProjectionScreenCapture(
+                session.width(), session.height());
 
         sender = new ProjectionMulticastSender(
                 session.sessionId(), networkInterface);

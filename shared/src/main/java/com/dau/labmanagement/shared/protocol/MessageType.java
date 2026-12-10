@@ -47,7 +47,8 @@ public enum MessageType {
     // Reporting: progress, network metrics and results.
     METRIC(20),
     LOSS_REPORT(21),
-    RESULT(22);
+    RESULT(22),
+    COLLECTION_PROGRESS(23);
 
     private static final Map<Integer, MessageType> BY_CODE = createCodeMap();
 

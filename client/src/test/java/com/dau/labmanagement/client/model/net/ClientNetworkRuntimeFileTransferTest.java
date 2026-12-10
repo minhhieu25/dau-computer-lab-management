@@ -7,6 +7,7 @@ import com.dau.labmanagement.shared.protocol.codec.TcpFrameCodec;
 import com.dau.labmanagement.shared.protocol.codec.UdpFrameCodec;
 import com.dau.labmanagement.shared.protocol.message.BeaconMessage;
 import com.dau.labmanagement.shared.protocol.message.CollectionStartMessage;
+import com.dau.labmanagement.shared.protocol.message.CollectionProgressMessage;
 import com.dau.labmanagement.shared.protocol.message.FileBeginMessage;
 import com.dau.labmanagement.shared.protocol.message.FileEndMessage;
 import com.dau.labmanagement.shared.protocol.message.FileTransferResultMessage;
@@ -128,6 +129,7 @@ class ClientNetworkRuntimeFileTransferTest {
         CountDownLatch collectionCompleted = new CountDownLatch(1);
         AtomicReference<Throwable> serverFailure = new AtomicReference<>();
         CompletableFuture<byte[]> received = new CompletableFuture<>();
+        CompletableFuture<Boolean> editBlockedDuringCollection = new CompletableFuture<>();
 
         try (ServerSocket server = new ServerSocket(0);
              ClientNetworkRuntime runtime = new ClientNetworkRuntime(
@@ -144,7 +146,9 @@ class ClientNetworkRuntimeFileTransferTest {
                      ignored -> home.resolve("NopBai"));
              DatagramSocket beaconSender = new DatagramSocket()) {
             Thread serverThread = Thread.ofVirtual().start(() ->
-                     acceptSubmission(server, studentId, submission, received, serverFailure));
+                     acceptSubmission(
+                             server, studentId, submission, received,
+                             editBlockedDuringCollection, serverFailure));
             runtime.start();
             sendBeacon(beaconSender, beaconPort, server.getLocalPort());
             assertTrue(connected.await(5, TimeUnit.SECONDS));
@@ -153,8 +157,11 @@ class ClientNetworkRuntimeFileTransferTest {
                     studentId, "TemporaryPassword!".toCharArray());
             assertEquals(LoginStatus.AUTHENTICATED, login.status());
             assertArrayEquals(source, received.get(10, TimeUnit.SECONDS));
+            assertTrue(editBlockedDuringCollection.get(10, TimeUnit.SECONDS),
+                    "the source file must be protected while the collection is active");
             assertTrue(collectionCompleted.await(10, TimeUnit.SECONDS));
-            assertEquals("edited after snapshot", Files.readString(submission));
+            Files.writeString(submission, "editable after collection");
+            assertEquals("editable after collection", Files.readString(submission));
             assertNull(serverFailure.get());
 
             server.close();
@@ -170,6 +177,7 @@ class ClientNetworkRuntimeFileTransferTest {
             String studentId,
             Path sourceFile,
             CompletableFuture<byte[]> received,
+            CompletableFuture<Boolean> editBlockedDuringCollection,
             AtomicReference<Throwable> serverFailure) {
         try (Socket socket = server.accept()) {
             socket.setSoTimeout(10_000);
@@ -194,6 +202,8 @@ class ClientNetworkRuntimeFileTransferTest {
             write(socket, MessageType.COLLECT_START,
                     new CollectionStartMessage(21));
 
+            ProtocolFrame initialProgress = TcpFrameCodec.read(socket.getInputStream());
+            assertEquals(MessageType.COLLECTION_PROGRESS, initialProgress.type());
             ProtocolFrame begin = TcpFrameCodec.read(socket.getInputStream());
             assertEquals(MessageType.FILE_BEGIN, begin.type());
             assertEquals("nested/work.bin", begin.payload().path("relativePath").asText());
@@ -204,14 +214,30 @@ class ClientNetworkRuntimeFileTransferTest {
             ProtocolFrame frame;
             while ((frame = TcpFrameCodec.read(socket.getInputStream())) != null
                     && frame.type() != MessageType.FILE_END) {
-                assertEquals(MessageType.FILE_CHUNK, frame.type());
-                content.write(Base64.getDecoder().decode(
-                        frame.payload().path("data").asText()));
+                if (frame.type() == MessageType.FILE_CHUNK) {
+                    content.write(Base64.getDecoder().decode(
+                            frame.payload().path("data").asText()));
+                } else {
+                    assertEquals(MessageType.COLLECTION_PROGRESS, frame.type());
+                }
             }
             assertTrue(frame != null, "submission must end with FILE_END");
             received.complete(content.toByteArray());
-            Files.writeString(sourceFile, "edited after snapshot");
+            try {
+                Files.writeString(sourceFile, "edited during collection");
+                editBlockedDuringCollection.complete(false);
+            } catch (java.io.IOException expected) {
+                editBlockedDuringCollection.complete(true);
+            }
             write(socket, MessageType.RESULT, java.util.Map.of("success", true));
+            ProtocolFrame finalProgress = TcpFrameCodec.read(socket.getInputStream());
+            assertEquals(MessageType.COLLECTION_PROGRESS, finalProgress.type());
+            CollectionProgressMessage progress =
+                    TcpFrameCodec.payloadAs(finalProgress, CollectionProgressMessage.class);
+            assertEquals(21, progress.collectionSessionId());
+            assertEquals(sourceFile.toFile().length(), progress.totalBytes());
+            assertEquals(1, progress.filesCompleted());
+            assertEquals(1, progress.totalFiles());
         } catch (Throwable failure) {
             serverFailure.set(failure);
             received.completeExceptionally(failure);

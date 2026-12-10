@@ -11,6 +11,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.OffsetDateTime;
@@ -93,11 +94,11 @@ public final class RecordingManagementService implements AutoCloseable {
     public void delete(LoginSession actor, long recordingFileId) {
         requireAdmin(actor);
         RecordingFileRow file = requireFile(recordingFileId);
+        deletePhysicalFile(file);
         int changed = jdbi.withExtension(RecordingFileDao.class, dao -> dao.markDeleted(recordingFileId));
         if (changed == 0) {
             throw new IllegalArgumentException("Bản ghi đã bị xóa.");
         }
-        deletePhysicalFile(file);
         jdbi.useExtension(RecordingLogDao.class,
                 dao -> dao.insert(actor.userId(), recordingFileId, "delete"));
     }
@@ -112,11 +113,11 @@ public final class RecordingManagementService implements AutoCloseable {
                 continue;
             }
             try {
+                deletePhysicalFile(file);
                 if (jdbi.withExtension(RecordingFileDao.class,
                         dao -> dao.markDeleted(file.recordingFileId())) == 0) {
                     continue;
                 }
-                deletePhysicalFile(file);
                 jdbi.useExtension(RecordingLogDao.class,
                         dao -> dao.insert(file.userId(), file.recordingFileId(), "retention_delete"));
                 purged++;
@@ -139,7 +140,11 @@ public final class RecordingManagementService implements AutoCloseable {
         try {
             Files.deleteIfExists(Path.of(file.filePath()));
         } catch (IOException | RuntimeException exception) {
-            LOG.warn("Cannot delete recording file {} at {}", file.recordingFileId(), file.filePath(), exception);
+            throw new UncheckedIOException(
+                    "Không thể xóa file ghi hình: " + file.filePath(),
+                    exception instanceof IOException ioException
+                            ? ioException
+                            : new IOException(exception));
         }
     }
 

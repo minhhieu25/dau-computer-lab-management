@@ -78,7 +78,7 @@ PHÂN HỆ 02: KHÓA/MỞ KHÓA MÀN HÌNH (TCP)
 PHÂN HỆ 03: TRÌNH CHIẾU VÀ GIÁM SÁT MÀN HÌNH (Lệnh: TCP; Trình chiếu: UDP Multicast; Live-view: UDP Unicast)
 
 * Quy tắc xử lý mất gói Frame UDP (áp dụng cho cả trình chiếu và Live-view): Mỗi khung hình được chia thành nhiều gói nhỏ, mỗi gói mang Số thứ tự Frame và Số thứ tự Packet. Bên nhận ghép đủ thì hiển thị. Nếu thiếu gói hoặc gói đến trễ, lập tức vứt bỏ toàn bộ Frame đó (không yêu cầu gửi lại). Đếm số gói mất để tính Tỷ lệ mất gói.
-* Thông số luồng hình ảnh của Live-view và Ghi hình: độ phân giải 854x480 (480p), 5 FPS, khoảng 0,5 Mbps. Client thu nhỏ ảnh về 480p trước khi gửi, không phụ thuộc độ phân giải màn hình thật của sinh viên.
+* Chất lượng hình ảnh của Trình chiếu, Live-view và Ghi hình: giảng viên chọn 480p (854x480, mặc định) hoặc 720p (1280x720) trước khi bắt đầu; Live-view chạy ở 5 FPS. 720p cần băng thông và năng lực xử lý cao hơn. Client thu nhỏ ảnh theo chất lượng đã chọn trước khi gửi, không phụ thuộc độ phân giải màn hình thật của sinh viên.
 * Ràng buộc mạng của Multicast: Switch trong phòng máy cần bật IGMP snooping để luồng trình chiếu không bị tràn ra các cổng không tham gia nhóm.
 * Phân biệt: Luồng trình chiếu dùng Multicast vì mọi máy cùng xem một nội dung. Luồng Live-view dùng Unicast, chỉ gửi từ máy sinh viên được chọn về Server, không máy nào khác nhận được.
 
@@ -87,14 +87,14 @@ PHÂN HỆ 03: TRÌNH CHIẾU VÀ GIÁM SÁT MÀN HÌNH (Lệnh: TCP; Trình chi
 - 1.2 Đo và báo cáo tỷ lệ mất gói trình chiếu: Client tự đếm gói mất của luồng Multicast và báo về Server qua kết nối TCP (Server không tự biết Client nhận tốt hay không).
 - 1.3 Focus mode (Trình chiếu): Chặn phím Alt+Tab và khóa chuột khi trình chiếu.
 - 1.4 Hiển thị cảnh báo giám sát: Bật icon "Đang bị giám sát màn hình". Nếu Server có ghi hình, icon đổi thành "Đang bị giám sát và ghi hình".
-- 1.5 Truyền luồng giám sát ngầm: Chụp liên tục toàn màn hình, thu nhỏ về 480p, chia thành gói nhỏ và truyền Video UDP Unicast về Server.
+- 1.5 Truyền luồng giám sát ngầm: Chụp liên tục toàn màn hình, thu nhỏ về chất lượng đã chọn (480p hoặc 720p), chia thành gói nhỏ và truyền Video UDP Unicast về Server.
 - 1.6 Dừng và Giải phóng: Khi nhận lệnh Dừng (TCP), rời nhóm Multicast, thoát Focus Mode, tắt icon và dừng truyền Video.
 
 2. Các chức năng con trên PC Server (Máy giảng viên)
 - 2.1 Lệnh Bắt đầu/Dừng trình chiếu: Phát lệnh TCP điều khiển.
 - 2.2 Phát luồng hình ảnh trình chiếu: Bóp nén, đóng gói và phát một luồng UDP Multicast chứa màn hình giảng viên tới cả lớp.
 - 2.3 Lệnh Yêu cầu/Dừng giám sát: Phát lệnh TCP yêu cầu một Client được chọn gửi luồng Video về Server.
-- 2.4 Ghi hình màn hình Client: Khi đang Live-view, giảng viên có thể phát lệnh "Bắt đầu/Dừng ghi". Server lưu luồng Video nhận được (480p, 5 FPS) thành file `[IP]_[ngày_giờ].mp4` vào thư mục ghi hình trên ổ cứng Server, đồng thời ghi nhật ký (xem Phân hệ 07).
+- 2.4 Ghi hình màn hình Client: Khi đang Live-view, giảng viên có thể phát lệnh "Bắt đầu/Dừng ghi". Server lưu luồng Video nhận được (độ phân giải đang chọn, 5 FPS) thành file `[IP]_[ngày_giờ].mp4` vào thư mục ghi hình trên ổ cứng Server, đồng thời ghi nhật ký (xem Phân hệ 07).
 - 2.5 Đo thông số luồng hình ảnh: Tính FPS, Băng thông (Mbps) và Tỷ lệ mất gói (%). Luồng Live-view do Server tự đo. Luồng trình chiếu lấy tỷ lệ mất gói từ báo cáo của Client.
 
 * Input 1: Lệnh TCP Bắt đầu/Dừng (Trình chiếu, Live-view).
@@ -103,7 +103,7 @@ PHÂN HỆ 03: TRÌNH CHIẾU VÀ GIÁM SÁT MÀN HÌNH (Lệnh: TCP; Trình chi
 * Output 1: Màn hình sinh viên chiếu bài giảng của giáo viên.
 * Output 2: Cửa sổ Live-view trên máy giảng viên với màn hình sinh viên.
 * Output 3: Thông số FPS, Băng thông (Mbps), và Tỷ lệ mất gói (%) hiển thị cho từng luồng.
-* Output 4: File ghi hình Video (.mp4, 480p) được lưu trên ổ cứng Server.
+* Output 4: File ghi hình Video (.mp4, 480p hoặc 720p theo lựa chọn) được lưu trên ổ cứng Server.
 
 ---
 PHÂN HỆ 04: PHÁT TÀI LIỆU PUSH (Giao thức TCP)

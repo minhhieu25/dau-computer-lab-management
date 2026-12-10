@@ -11,6 +11,7 @@ import com.dau.labmanagement.server.testsupport.LoginTestDatabase;
 import com.dau.labmanagement.shared.protocol.MessageType;
 import com.dau.labmanagement.shared.protocol.ProtocolFrame;
 import com.dau.labmanagement.shared.protocol.codec.TcpFrameCodec;
+import com.dau.labmanagement.shared.protocol.message.CollectionProgressMessage;
 import com.dau.labmanagement.shared.protocol.message.CollectionStartMessage;
 import org.jdbi.v3.core.Jdbi;
 import org.junit.jupiter.api.Test;
@@ -149,6 +150,58 @@ class SubmissionServiceTest {
                     .one());
             assertEquals(2L, fileCount);
             assertEquals(2L, distinctPathCount);
+        }
+    }
+
+    @Test
+    void reportsMonotonicPerStudentCollectionProgress() throws Exception {
+        try (LoginTestDatabase database = LoginTestDatabase.start()) {
+            Jdbi jdbi = database.jdbi();
+            long studentId = jdbi.withExtension(
+                    UserDao.class, dao -> dao.findActiveByUsername("sv01").orElseThrow().userId());
+            long teacherId = jdbi.withExtension(
+                    UserDao.class, dao -> dao.findActiveByUsername("gv01").orElseThrow().userId());
+            long machineId = jdbi.withExtension(
+                    MachineDao.class,
+                    dao -> dao.insert(UUID.randomUUID(), "student-pc", "127.0.0.1", null));
+            long studentSessionId = jdbi.withExtension(
+                    StudentSessionDao.class,
+                    dao -> dao.insert(studentId, machineId));
+            long collectionId = jdbi.withExtension(
+                    SubmissionSessionDao.class,
+                    dao -> dao.insert(teacherId, "Progress test"));
+            jdbi.withExtension(
+                    SubmissionDao.class,
+                    dao -> dao.insert(collectionId, studentId, machineId));
+
+            SubmissionService service = new SubmissionService(jdbi, temporaryDirectory);
+            LoginSession teacher = new LoginSession(
+                    UUID.randomUUID(),
+                    teacherId,
+                    "gv01",
+                    "Nguyễn Văn Giảng",
+                    UserRole.TEACHER,
+                    OffsetDateTime.now());
+            service.reportTransferProgress(
+                    studentSessionId,
+                    new CollectionProgressMessage(collectionId, 40, 100, 0, 1));
+
+            var progress = service.detailedProgress(teacher, collectionId).getFirst();
+            assertEquals("sv01", progress.studentId());
+            assertEquals("student-pc", progress.hostname());
+            assertEquals("Đang truyền", progress.status());
+            assertEquals(0.4, progress.progressFraction(), 0.001);
+            assertEquals("40% · 0/1 tệp", progress.progressText());
+            assertThrows(IllegalArgumentException.class,
+                    () -> service.reportTransferProgress(
+                            studentSessionId,
+                            new CollectionProgressMessage(collectionId, 30, 100, 0, 1)));
+
+            service.finishCollection(teacher, collectionId);
+            assertThrows(IllegalStateException.class,
+                    () -> service.reportTransferProgress(
+                            studentSessionId,
+                            new CollectionProgressMessage(collectionId, 50, 100, 0, 1)));
         }
     }
 

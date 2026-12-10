@@ -4,6 +4,7 @@ import com.dau.labmanagement.client.agent.FileReceiver;
 import com.dau.labmanagement.client.config.StudentDocumentPaths;
 import com.dau.labmanagement.client.model.liveview.ClientLiveViewController;
 import com.dau.labmanagement.client.model.classroom.ClientLockState;
+import com.dau.labmanagement.client.model.service.SubmissionFolderLock;
 import com.dau.labmanagement.client.model.projection.ClientProjectionController;
 import com.dau.labmanagement.shared.protocol.MessageType;
 import com.dau.labmanagement.shared.protocol.projection.ProjectionLossReport;
@@ -15,6 +16,7 @@ import com.dau.labmanagement.shared.protocol.codec.TcpFrameCodec;
 import com.dau.labmanagement.shared.protocol.message.FileBeginMessage;
 import com.dau.labmanagement.shared.protocol.message.FileTransferResultMessage;
 import com.dau.labmanagement.shared.protocol.message.CollectionStartMessage;
+import com.dau.labmanagement.shared.protocol.message.CollectionProgressMessage;
 import com.dau.labmanagement.shared.protocol.message.HelloAckMessage;
 import com.dau.labmanagement.shared.protocol.message.HelloMessage;
 import com.dau.labmanagement.shared.protocol.message.LoginAckMessage;
@@ -54,6 +56,9 @@ public final class ClientNetworkRuntime implements AutoCloseable {
 
     private static final Logger LOG = LoggerFactory.getLogger(ClientNetworkRuntime.class);
     private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
+    private static final long COLLECTION_PROGRESS_BYTE_INTERVAL = 1024 * 1024;
+    private static final long COLLECTION_PROGRESS_TIME_INTERVAL_NANOS =
+            Duration.ofMillis(500).toNanos();
 
     private final String clientId = loadMachineId();
 
@@ -83,6 +88,7 @@ public final class ClientNetworkRuntime implements AutoCloseable {
     private final String hostname;
     private final int beaconPort;
     private final Consumer<String> statusConsumer;
+    private volatile Runnable authenticationRequiredConsumer = () -> { };
     private final Function<String, Path> submissionDirectoryResolver;
     private final AtomicBoolean connecting = new AtomicBoolean();
     private final AtomicBoolean running = new AtomicBoolean();
@@ -104,6 +110,14 @@ public final class ClientNetworkRuntime implements AutoCloseable {
             Runnable hide) {
 
         liveViewController.setWarningActions(show, hide);
+    }
+
+    public void setAuthenticationRequiredConsumer(Runnable consumer) {
+        if (running.get()) {
+            throw new IllegalStateException(
+                    "Configure authentication callback before starting");
+        }
+        authenticationRequiredConsumer = Objects.requireNonNull(consumer);
     }
 
     public void setRecordingStatusConsumer(Consumer<Boolean> consumer) {
@@ -323,6 +337,7 @@ public final class ClientNetworkRuntime implements AutoCloseable {
 
                 tcpClient = establishedClient;
                 authenticatedStudentId = null;
+                authenticationRequiredConsumer.run();
                 heartbeatMonitor = candidateHeartbeat;
                 dispatcher = newDispatcher;
 
@@ -388,6 +403,7 @@ public final class ClientNetworkRuntime implements AutoCloseable {
             dispatcher = null;
             tcpClient = null;
             authenticatedStudentId = null;
+            authenticationRequiredConsumer.run();
 
             closeQuietly(monitor);
 
@@ -542,6 +558,17 @@ public final class ClientNetworkRuntime implements AutoCloseable {
         Path root = submissionDirectoryResolver.apply(studentId).toAbsolutePath().normalize();
         Files.createDirectories(root);
 
+        try (SubmissionFolderLock ignored = SubmissionFolderLock.acquire(root)) {
+            return sendNopBaiLocked(
+                    client, currentDispatcher, root, sessionId);
+        }
+    }
+
+    private int sendNopBaiLocked(
+            TcpClient client,
+            ClientMessageDispatcher currentDispatcher,
+            Path root,
+            long sessionId) throws IOException {
         List<Path> files;
         try (Stream<Path> paths = Files.walk(root)) {
             files = paths.filter(path -> Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS))
@@ -576,6 +603,12 @@ public final class ClientNetworkRuntime implements AutoCloseable {
                         file, staged, after.size(), after.lastModifiedTime()));
             }
 
+            long totalBytes = snapshots.stream()
+                    .mapToLong(SubmissionFileSnapshot::size)
+                    .sum();
+            sendCollectionProgress(
+                    client, sessionId, 0, totalBytes, 0, snapshots.size());
+
             for (SubmissionFileSnapshot snapshot : snapshots) {
                 BasicFileAttributes current = Files.readAttributes(
                         snapshot.source(), BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
@@ -587,6 +620,9 @@ public final class ClientNetworkRuntime implements AutoCloseable {
             }
 
             statusConsumer.accept("Đang gửi bản sao bài nộp...");
+            long transferredBytes = 0;
+            long lastProgressReportedBytes = 0;
+            long lastProgressReportNanos = System.nanoTime();
             for (int fileIndex = 0; fileIndex < snapshots.size(); fileIndex++) {
                 if (client != tcpClient || currentDispatcher != dispatcher) {
                     throw new IOException("Kết nối Server đã thay đổi.");
@@ -608,11 +644,29 @@ public final class ClientNetworkRuntime implements AutoCloseable {
                                 Arrays.copyOf(chunk, count));
                         client.send(new ProtocolFrame(MessageType.FILE_CHUNK, ProtocolVersion.CURRENT,
                                 OBJECT_MAPPER.valueToTree(java.util.Map.of("data", encoded))));
+                        transferredBytes += count;
+                        long now = System.nanoTime();
+                        if (transferredBytes - lastProgressReportedBytes
+                                        >= COLLECTION_PROGRESS_BYTE_INTERVAL
+                                || now - lastProgressReportNanos
+                                        >= COLLECTION_PROGRESS_TIME_INTERVAL_NANOS
+                                || transferredBytes == totalBytes) {
+                            sendCollectionProgress(
+                                    client, sessionId, transferredBytes, totalBytes,
+                                    fileIndex, snapshots.size());
+                            lastProgressReportedBytes = transferredBytes;
+                            lastProgressReportNanos = now;
+                        }
                     }
                 }
                 client.send(new ProtocolFrame(MessageType.FILE_END, ProtocolVersion.CURRENT,
                         OBJECT_MAPPER.createObjectNode()));
                 currentDispatcher.awaitSubmissionResult();
+                sendCollectionProgress(
+                        client, sessionId, transferredBytes, totalBytes,
+                        fileIndex + 1, snapshots.size());
+                lastProgressReportedBytes = transferredBytes;
+                lastProgressReportNanos = System.nanoTime();
                 statusConsumer.accept(
                         "Đã gửi " + (fileIndex + 1) + "/" + snapshots.size() + " tệp.");
             }
@@ -626,6 +680,24 @@ public final class ClientNetworkRuntime implements AutoCloseable {
                 LOG.warn("Could not clean submission staging directory {}", stagingRoot, exception);
             }
         }
+    }
+
+    private static void sendCollectionProgress(
+            TcpClient client,
+            long sessionId,
+            long transferredBytes,
+            long totalBytes,
+            int filesCompleted,
+            int totalFiles) throws IOException {
+        client.send(new ProtocolFrame(
+                MessageType.COLLECTION_PROGRESS,
+                ProtocolVersion.CURRENT,
+                OBJECT_MAPPER.valueToTree(new CollectionProgressMessage(
+                        sessionId,
+                        transferredBytes,
+                        totalBytes,
+                        filesCompleted,
+                        totalFiles))));
     }
 
     private record SubmissionFileSnapshot(
@@ -702,6 +774,7 @@ public final class ClientNetworkRuntime implements AutoCloseable {
             tcpClient = null;
             authenticatedStudentId = null;
         }
+        authenticationRequiredConsumer.run();
         projectionFocusConsumer.accept(false);
 
         if (listener != null) {
